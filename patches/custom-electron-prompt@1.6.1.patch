@@ -1,0 +1,22 @@
+diff --git a/lib/page/prompt.js b/lib/page/prompt.js
+index 2f218289c4ed41b2213b26884f08542ac65ee388..f85f29ebc7fc59a33f82bb01aebe2a2c096bd52a 100644
+--- a/lib/page/prompt.js
++++ b/lib/page/prompt.js
+@@ -373,7 +373,7 @@ function multiFire(
+ }
+ 
+ function createMinusButton(dataElement) {
+-    function doMinus(steps) {
++    function doMinus(steps = 1) {
+         dataElement.value = validateCounterInput(
+             Number.parseInt(dataElement.value, 10) - steps,
+         );
+@@ -397,7 +397,7 @@ function createMinusButton(dataElement) {
+ }
+ 
+ function createPlusButton(dataElement) {
+-    function doPlus(steps) {
++    function doPlus(steps = 1) {
+         dataElement.value = validateCounterInput(
+             parseInt(dataElement.value, 10) + steps,
+         );

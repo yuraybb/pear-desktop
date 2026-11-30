@@ -960,6 +960,292 @@
       "description": "Integration with OBS's plugin Tuna",
       "name": "Tuna OBS"
     },
+    "twitch-song-requests": {
+      "chat": {
+        "add-failed": "@{{user}} I couldn't add that song to the queue.",
+        "added": "@{{user}} added \"{{title}}\"{{author}} to the queue (position {{position}}).",
+        "blocked-artist": "@{{user}} the streamer blocked this artist ({{entry}}).",
+        "blocked-track": "@{{user}} the streamer blocked this track ({{entry}}).",
+        "cooldown": "@{{user}} wait {{seconds}}s before requesting again.",
+        "duplicate": "@{{user}} that song is already in the queue.",
+        "help-clear-queue": "{{prefix}}{{command}} — clear requested songs",
+        "help-next": "{{prefix}}{{command}} — skip the current song",
+        "help-now-playing": "{{prefix}}{{command}} — current song",
+        "help-pause": "{{prefix}}{{command}} — pause playback",
+        "help-play": "{{prefix}}{{command}} — resume playback",
+        "help-priority": "{{prefix}}{{command}} <song|url> — request the next song",
+        "help-queue": "{{prefix}}{{command}} — show the queue",
+        "help-remove": "{{prefix}}{{command}} — remove your last request",
+        "help-request": "{{prefix}}{{command}} <song|url> — request a song",
+        "help-skip": "{{prefix}}{{command}} — vote to skip",
+        "help-volume": "{{prefix}}{{command}} <0-100> — set volume",
+        "max-per-user": "@{{user}} you already have the maximum number of songs in the queue ({{max}}).",
+        "mods-only-skip": "Vote skip is disabled. Use {{command}} to skip the current song.",
+        "no-permission": "You don't have permission to use this command.",
+        "nothing-playing": "Nothing is playing right now.",
+        "now-playing": "▶ {{title}}",
+        "now-playing-announce": "▶ Now playing: {{title}}",
+        "paused": "Paused.",
+        "player-not-ready": "@{{user}} the player is not ready yet.",
+        "priority-added": "@{{user}} added \"{{title}}\"{{author}} as the next song (priority).",
+        "priority-busy": "@{{user}} priority is locked until \"{{title}}\" by @{{requester}} starts playing.",
+        "queue": "Queue ({{total}}): {{items}}",
+        "queue-cleared": "Queue cleared.",
+        "queue-empty": "The queue is empty. Use the request command to add a song.",
+        "queue-full": "@{{user}} the queue is full ({{max}} songs).",
+        "queue-more": " | +{{extra}} more",
+        "remove-done": "@{{user}} removed \"{{title}}\" from the queue.",
+        "remove-not-found": "@{{user}} I couldn't find a request of yours in the queue.",
+        "request-too-long": "@{{user}} that request is too long.",
+        "request-usage": "@{{user}} usage: {{command}} <song name or YouTube link>",
+        "resumed": "Playing.",
+        "reward-needs-song": "@{{user}} please include a song name in the reward text.",
+        "skip-already-voted": "@{{user}} you already voted to skip.",
+        "skip-vote": "Skip vote {{votes}}/{{threshold}}.",
+        "skip-voted": "Skipped by vote ({{votes}}/{{threshold}}).",
+        "skipped": "Skipped the current song.",
+        "song-not-found": "@{{user}} I couldn't find that song.",
+        "song-too-long": "@{{user}} that song is longer than {{minutes}} minutes.",
+        "spotify-not-found": "@{{user}} I couldn't find that Spotify track on YouTube Music.",
+        "volume-set": "Volume set to {{volume}}%.",
+        "volume-usage": "Usage: volume <0-100>"
+      },
+      "description": "Queue songs from Twitch chat and channel point redemptions",
+      "dialog": {
+        "blocklist-empty": "The list is empty.",
+        "blocklist-imported": "Added {{count}} entries to the list.",
+        "blocklist-title": "Blocked entries:",
+        "error-title": "Twitch Song Requests",
+        "spotify-help": {
+          "close": "Close",
+          "detail": "Spotify links work without credentials: the plugin reads the public track page (title, artists, duration).\n\nOptional: add your own Spotify app credentials to use the official Web API. The app owner then needs Spotify Premium.\n1. Open the Spotify developer dashboard and create an app.\n2. Add the redirect URI http://127.0.0.1:8888/callback (the plugin does not use it, but Spotify requires one).\n3. Keep only Web API selected.\n4. In the app Settings copy the Client ID and Client Secret.\n5. Paste them into Spotify → Set Spotify Client ID / Set Spotify Client Secret.",
+          "message": "Spotify links work without credentials.",
+          "open": "Open Spotify dashboard",
+          "title": "Spotify setup"
+        },
+        "twitch-help": {
+          "close": "Close",
+          "detail": "The plugin needs its own Twitch application Client ID. A Client Secret is not used.\n\n1. Open the Twitch developer console and register a new application.\n2. Name: any unique name, for example Pear Song Requests.\n3. OAuth Redirect URLs: http://localhost (Twitch requires a value, but device code flow does not use it).\n4. Category: Chat Bot. Client Type: Public.\n5. Copy the Client ID.\n6. In the plugin: Twitch account → Set Client ID…, then Login with Twitch (device code).\n\nLog in with the streamer account if you want channel point redemptions. Required permissions are requested automatically.",
+          "message": "The plugin needs its own Twitch app.",
+          "open": "Open Twitch console",
+          "title": "Twitch setup"
+        }
+      },
+      "login": {
+        "bot-success-message": "The bot will answer in chat as {{login}}.",
+        "bot-success-title": "Bot connected",
+        "cancel": "Cancel",
+        "client-id-label": "Client ID",
+        "client-id-title": "Twitch application Client ID",
+        "code-detail": "Open {{url}} and enter the code. This window can be closed while you authorize the app.",
+        "code-message": "Enter this code on Twitch: {{code}}",
+        "error-title": "Twitch login failed",
+        "open-page": "Open Twitch page",
+        "success-message": "Connected as {{login}}.",
+        "success-title": "Twitch connected",
+        "title": "Login with Twitch"
+      },
+      "menu": {
+        "account": "Twitch account",
+        "allow-duplicates": "Allow duplicate songs",
+        "announce": "Reply in chat",
+        "announce-now-playing": "Announce now playing",
+        "blocklist": "Blocklist",
+        "blocklist-add": "Add entry…",
+        "blocklist-artists": "Blocked artists",
+        "blocklist-clear": "Clear list",
+        "blocklist-import": "Import from file…",
+        "blocklist-show": "Show list",
+        "blocklist-tracks": "Blocked tracks",
+        "bot-account": "Chat bot",
+        "bot-login": "Login with bot account…",
+        "bot-logout": "Remove bot account",
+        "channel": "Twitch channel…",
+        "channel-points": "Channel points",
+        "channel-points-cancel": "Refund failed redemptions",
+        "channel-points-enable": "Enable channel point redemptions",
+        "channel-points-fulfill": "Mark redemptions as fulfilled",
+        "channel-points-reward": "Reward title…",
+        "client-id": "Set Client ID…",
+        "command-enabled": "Enabled",
+        "command-clear-queue": "Clear queue",
+        "command-help": "Help",
+        "command-next": "Next track",
+        "command-now-playing": "Now playing",
+        "command-pause": "Pause",
+        "command-play": "Play",
+        "command-priority": "Priority",
+        "command-queue": "Queue",
+        "command-remove": "Remove",
+        "command-request": "Request",
+        "command-role": "Who can use",
+        "command-skip": "Vote skip",
+        "command-volume": "Volume",
+        "commands": "Chat commands",
+        "cooldown": "User cooldown (seconds)…",
+        "disconnect": "Disconnect",
+        "help-command": "Help command…",
+        "limits": "Requests & limits",
+        "login": "Login with Twitch (device code)",
+        "max-duration": "Max song duration (minutes)…",
+        "max-per-user": "Max requests per user…",
+        "max-queue": "Max queue length…",
+        "now-playing-command": "Now playing command…",
+        "next-command": "Next track command…",
+        "clear-queue-command": "Clear queue command…",
+        "open-twitch-apps": "Create/manage Twitch apps",
+        "open-spotify-apps": "Create/manage Spotify apps",
+        "paste-token": "Paste OAuth token…",
+        "pause-command": "Pause command…",
+        "play-command": "Play command…",
+        "prefix": "Command prefix…",
+        "priority-command": "Priority command…",
+        "queue-command": "Queue command…",
+        "reconnect": "Reconnect now",
+        "remove-command": "Remove command…",
+        "remove-links": "Remove links in chat",
+        "request-command": "Request command…",
+        "role-broadcaster": "Broadcaster only",
+        "role-everyone": "Everyone",
+        "role-follower": "Followers",
+        "role-moderator": "Moderators",
+        "role-subscriber": "Subscribers",
+        "role-vip": "VIPs",
+        "skip-command": "Skip command…",
+        "skip-threshold": "Vote skip threshold…",
+        "spotify": "Spotify",
+        "spotify-enable": "Enable Spotify links",
+        "spotify-clear": "Remove Spotify credentials",
+        "spotify-client-id": "Set Spotify Client ID…",
+        "spotify-client-secret": "Set Spotify Client Secret…",
+        "spotify-help": "How to set up Spotify…",
+        "status": "Show connection status",
+        "twitch-help": "How to set up Twitch…",
+        "volume-command": "Volume command…"
+      },
+      "name": "Twitch Song Requests",
+      "prompt": {
+        "blocklist-entry": {
+          "label": "Name or title. Matching is case-insensitive and whole-word."
+        },
+        "channel": {
+          "label": "Twitch channel login (for example, your_name)",
+          "title": "Twitch channel"
+        },
+        "client-id": {
+          "label": "Client ID from the Twitch developer console",
+          "title": "Twitch Client ID"
+        },
+        "cooldown": {
+          "label": "Seconds a viewer must wait between requests (0 disables)",
+          "title": "User cooldown"
+        },
+        "help-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Help command"
+        },
+        "max-duration": {
+          "label": "Maximum song duration in minutes (0 disables)",
+          "title": "Max song duration"
+        },
+        "max-per-user": {
+          "label": "Maximum active requests per viewer (0 disables)",
+          "title": "Max requests per user"
+        },
+        "max-queue": {
+          "label": "Maximum number of upcoming songs (0 disables)",
+          "title": "Max queue length"
+        },
+        "now-playing-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Now playing command"
+        },
+        "next-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Next track command"
+        },
+        "clear-queue-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Clear queue command"
+        },
+        "pause-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Pause command"
+        },
+        "play-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Play command"
+        },
+        "prefix": {
+          "label": "Command prefix (usually !)",
+          "title": "Command prefix"
+        },
+        "priority-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Priority command"
+        },
+        "queue-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Queue command"
+        },
+        "remove-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Remove command"
+        },
+        "request-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Request command"
+        },
+        "reward": {
+          "label": "Exact reward title. Leave empty to accept every channel point reward.",
+          "title": "Channel point reward"
+        },
+        "skip-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Skip command"
+        },
+        "skip-threshold": {
+          "label": "Number of votes needed to skip (0 disables voting)",
+          "title": "Vote skip threshold"
+        },
+        "spotify-client-id": {
+          "label": "Optional: Client ID from the Spotify developer dashboard. Used for the official Web API (requires Spotify Premium).",
+          "title": "Spotify Client ID"
+        },
+        "spotify-client-secret": {
+          "label": "Optional: Client Secret from the Spotify developer dashboard (Settings → View client secret).",
+          "title": "Spotify Client Secret"
+        },
+        "volume-command": {
+          "label": "Command names separated by commas (without the prefix)",
+          "title": "Volume command"
+        }
+      },
+      "status": {
+        "account": "Account",
+        "bot": "Chat bot",
+        "bot-not-connected": "Not connected (streamer account answers)",
+        "channel": "Channel",
+        "channel-points": "Channel points",
+        "chat": "Chat",
+        "close": "Close",
+        "current-song": "Current song",
+        "message": "Twitch Song Requests status",
+        "not-connected": "Not connected",
+        "requests": "Tracked requests",
+        "spotify": "Spotify",
+        "spotify-configured": "Credentials set (Web API)",
+        "spotify-disabled": "Disabled",
+        "spotify-not-configured": "No credentials (public page)",
+        "title": "Twitch Song Requests"
+      },
+      "token": {
+        "error-message": "Twitch rejected this token. Make sure it has the chat:read, chat:edit, channel:read:redemptions and channel:manage:redemptions scopes.",
+        "error-title": "Invalid Twitch token",
+        "label": "OAuth access token",
+        "title": "Paste Twitch OAuth token"
+      }
+    },
     "unobtrusive-player": {
       "description": "Prevents the player from popping up when playing a song",
       "name": "Unobtrusive Player"

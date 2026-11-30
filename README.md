@@ -12,6 +12,13 @@
 
 </div>
 
+> [!NOTE]
+> **This is a personal fork** of
+> [pear-devs/pear-desktop](https://github.com/pear-devs/pear-desktop) that bundles the
+> [Twitch song requests](src/plugins/twitch-song-requests/README.md) plugin (song
+> requests, queue control and link moderation from Twitch chat).
+> Downloads: [latest release](https://github.com/yuraybb/pear-desktop/releases/latest).
+
 <!--![Screenshot](web/screenshot.png "Screenshot")-->
 
 - Native look & feel extension

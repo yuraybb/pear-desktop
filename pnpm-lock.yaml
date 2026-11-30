@@ -15,6 +15,7 @@ overrides:
 
 patchedDependencies:
   '@malept/flatpak-bundler@0.4.0': c787371eeb2af011ea934e8818a0dad6d7dcb2df31bbb1686babc7231af0183c
+  custom-electron-prompt@1.6.1: 8498b3237da4cb4913f7f3a1b31bb053910f76f7cc67a2e5063d16730ecf7a9c
   electron-is@3.0.0: 08664a5453f092fe45542f9005ffc07527b1f207447318374cba0f4d30f466a0
   kuromoji@0.1.2: 4a948f1ea45c61779fa371feb020253ccf7a24e1f7c6b2e250b3ce53d86216d4
   mdui@2.1.5: 394868d6a544a9024579fab0e169c692011206e6bdaf9955fc6702623dfb9853
@@ -107,7 +108,7 @@ importers:
         version: 16.0.0
       custom-electron-prompt:
         specifier: 1.6.1
-        version: 1.6.1(electron@45.3.2(supports-color@7.2.0))
+        version: 1.6.1(patch_hash=8498b3237da4cb4913f7f3a1b31bb053910f76f7cc67a2e5063d16730ecf7a9c)(electron@45.3.2(supports-color@7.2.0))
       deepmerge-ts:
         specifier: 8.0.2
         version: 8.0.2
@@ -5762,7 +5763,7 @@ snapshots:
 
   csstype@3.2.3: {}
 
-  custom-electron-prompt@1.6.1(electron@45.3.2(supports-color@7.2.0)):
+  custom-electron-prompt@1.6.1(patch_hash=8498b3237da4cb4913f7f3a1b31bb053910f76f7cc67a2e5063d16730ecf7a9c)(electron@45.3.2(supports-color@7.2.0)):
     optionalDependencies:
       electron: 45.3.2(supports-color@7.2.0)
 

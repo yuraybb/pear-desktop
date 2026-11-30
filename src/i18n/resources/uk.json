@@ -957,6 +957,292 @@
       "description": "Інтеграція з плагіном Tuna для OBS",
       "name": "Tuna OBS"
     },
+    "twitch-song-requests": {
+      "chat": {
+        "add-failed": "@{{user}} не вдалося додати цю пісню в чергу.",
+        "added": "@{{user}} додано «{{title}}»{{author}} у чергу (позиція {{position}}).",
+        "blocked-artist": "@{{user}} стрімер заблокував цього виконавця ({{entry}}).",
+        "blocked-track": "@{{user}} стрімер заблокував цей трек ({{entry}}).",
+        "cooldown": "@{{user}} зачекайте {{seconds}} с перед наступним замовленням.",
+        "duplicate": "@{{user}} ця пісня вже є в черзі.",
+        "help-clear-queue": "{{prefix}}{{command}} — очистити замовлені пісні",
+        "help-next": "{{prefix}}{{command}} — пропустити поточний трек",
+        "help-now-playing": "{{prefix}}{{command}} — поточний трек",
+        "help-pause": "{{prefix}}{{command}} — пауза",
+        "help-play": "{{prefix}}{{command}} — продовжити відтворення",
+        "help-priority": "{{prefix}}{{command}} <назва|URL> — замовити трек наступним",
+        "help-queue": "{{prefix}}{{command}} — показати чергу",
+        "help-remove": "{{prefix}}{{command}} — видалити своє останнє замовлення",
+        "help-request": "{{prefix}}{{command}} <назва|URL> — замовити пісню",
+        "help-skip": "{{prefix}}{{command}} — голосувати за скіп",
+        "help-volume": "{{prefix}}{{command}} <0-100> — змінити гучність",
+        "max-per-user": "@{{user}} у вас уже максимум замовлень у черзі ({{max}}).",
+        "mods-only-skip": "Голосування за скіп вимкнено. Використовуйте {{command}}, щоб пропустити поточний трек.",
+        "no-permission": "У вас немає прав для цієї команди.",
+        "nothing-playing": "Зараз нічого не грає.",
+        "now-playing": "▶️ {{title}}",
+        "now-playing-announce": "▶️ Зараз грає: {{title}}",
+        "paused": "⏸️",
+        "player-not-ready": "@{{user}} плеєр ще не готовий.",
+        "priority-added": "@{{user}} додано «{{title}}»{{author}} наступним.",
+        "priority-busy": "@{{user}} заблоковано, доки не заграє від @{{requester}}.",
+        "queue": "Черга ({{total}}): {{items}}",
+        "queue-cleared": "Чергу очищено.",
+        "queue-empty": "Черга порожня. Скористайтеся командою замовлення, щоб додати пісню.",
+        "queue-full": "@{{user}} черга заповнена ({{max}}).",
+        "queue-more": " | ще +{{extra}}",
+        "remove-done": "@{{user}} видалено «{{title}}» з черги.",
+        "remove-not-found": "@{{user}} не знайшов ваше замовлення в черзі.",
+        "request-too-long": "@{{user}} запит задовгий.",
+        "request-usage": "@{{user}} {{command}} <назва пісні або посилання>",
+        "resumed": "▶️",
+        "reward-needs-song": "@{{user}} додайте назву пісні в текст нагороди.",
+        "skip-already-voted": "@{{user}} ви вже проголосували за скіп.",
+        "skip-vote": "Голос за скіп {{votes}}/{{threshold}}.",
+        "skip-voted": "Пропущено голосуванням ({{votes}}/{{threshold}}).",
+        "skipped": "Поточний трек пропущено.",
+        "song-not-found": "@{{user}} не вдалося знайти цю пісню.",
+        "song-too-long": "@{{user}} пісня довша за {{minutes}} хв.",
+        "spotify-not-found": "@{{user}} не вдалося знайти цей трек на YouTube Music.",
+        "volume-set": "Гучність: {{volume}}%.",
+        "volume-usage": "Використання: volume <0-100>"
+      },
+      "description": "Замовлення пісень із чату Twitch і через бали каналу",
+      "dialog": {
+        "blocklist-empty": "Список порожній.",
+        "blocklist-imported": "Додано {{count}} записів до списку.",
+        "blocklist-title": "Заблоковані записи:",
+        "error-title": "Замовлення пісень Twitch",
+        "spotify-help": {
+          "close": "Закрити",
+          "detail": "Spotify-посилання працюють без ключів: плагін читає публічну сторінку треку (назва, виконавці, тривалість).\n\nЗа бажанням можна додати облікові дані власного застосунку Spotify для офіційного Web API. Тоді власнику застосунку потрібен Spotify Premium.\n1. Відкрийте панель розробника Spotify і створіть застосунок.\n2. Додайте redirect URI http://127.0.0.1:8888/callback (плагін його не використовує, але Spotify вимагає).\n3. Залиште вибраним лише Web API.\n4. У Settings застосунку скопіюйте Client ID і Client Secret.\n5. Вставте їх у Spotify → Вказати Spotify Client ID / Client Secret.",
+          "message": "Spotify-посилання працюють без ключів.",
+          "open": "Відкрити панель Spotify",
+          "title": "Налаштування Spotify"
+        },
+        "twitch-help": {
+          "close": "Закрити",
+          "detail": "Плагіну потрібен власний Client ID застосунку Twitch. Client Secret не використовується.\n\n1. Відкрийте консоль розробника Twitch і зареєструйте новий застосунок.\n2. Name: будь-яка унікальна назва, наприклад Pear Song Requests.\n3. OAuth Redirect URLs: http://localhost (Twitch вимагає заповнити поле, хоча Device Code Flow його не використовує).\n4. Category: Chat Bot. Client Type: Public.\n5. Скопіюйте Client ID.\n6. У плагіні: Акаунт Twitch → Вказати Client ID…, потім Увійти через Twitch (device code).\n\nЯкщо потрібні бали каналу, увійдіть під акаунтом стрімера. Потрібні права запитуються автоматично.",
+          "message": "Плагіну потрібен власний застосунок Twitch.",
+          "open": "Відкрити консоль Twitch",
+          "title": "Налаштування Twitch"
+        }
+      },
+      "login": {
+        "bot-success-message": "Бот відповідатиме в чаті як {{login}}.",
+        "bot-success-title": "Бот підключений",
+        "cancel": "Скасувати",
+        "client-id-label": "Client ID",
+        "client-id-title": "Client ID застосунку Twitch",
+        "code-detail": "Відкрийте {{url}} і введіть код. Це вікно можна закрити, поки авторизуєте застосунок.",
+        "code-message": "Введіть цей код на Twitch: {{code}}",
+        "error-title": "Не вдалося увійти через Twitch",
+        "open-page": "Відкрити сторінку Twitch",
+        "success-message": "Підключено як {{login}}.",
+        "success-title": "Twitch підключено",
+        "title": "Вхід через Twitch"
+      },
+      "menu": {
+        "account": "Акаунт Twitch",
+        "allow-duplicates": "Дозволяти повторювані пісні",
+        "announce": "Відповідати в чаті",
+        "announce-now-playing": "Оголошувати поточний трек",
+        "blocklist": "Заблоковані",
+        "blocklist-add": "Додати запис…",
+        "blocklist-artists": "Заблоковані виконавці",
+        "blocklist-clear": "Очистити список",
+        "blocklist-import": "Імпортувати з файлу…",
+        "blocklist-show": "Показати список",
+        "blocklist-tracks": "Заблоковані треки",
+        "bot-account": "Чат-бот",
+        "bot-login": "Увійти бот-акаунтом…",
+        "bot-logout": "Видалити бот-акаунт",
+        "channel": "Канал Twitch…",
+        "channel-points": "Бали каналу",
+        "channel-points-cancel": "Повертати бали за невдалі редемпшени",
+        "channel-points-enable": "Увімкнути редемпшени балів каналу",
+        "channel-points-fulfill": "Позначати редемпшени виконаними",
+        "channel-points-reward": "Назва нагороди…",
+        "client-id": "Вказати Client ID…",
+        "command-enabled": "Увімкнено",
+        "command-clear-queue": "Очищення черги",
+        "command-help": "Довідка",
+        "command-next": "Наступний трек",
+        "command-now-playing": "Поточний трек",
+        "command-pause": "Пауза",
+        "command-play": "Відтворення",
+        "command-priority": "Пріоритет",
+        "command-queue": "Черга",
+        "command-remove": "Видалення",
+        "command-request": "Замовлення",
+        "command-role": "Хто може використовувати",
+        "command-skip": "Голосування за скіп",
+        "command-volume": "Гучність",
+        "commands": "Команди чату",
+        "cooldown": "Кулдаун користувача (секунди)…",
+        "disconnect": "Від'єднати",
+        "help-command": "Команда довідки…",
+        "limits": "Обмеження",
+        "login": "Увійти через Twitch (device code)",
+        "max-duration": "Макс. тривалість пісні (хвилини)…",
+        "max-per-user": "Макс. замовлень на користувача…",
+        "max-queue": "Макс. довжина черги…",
+        "now-playing-command": "Команда поточного треку…",
+        "next-command": "Команда наступного треку…",
+        "clear-queue-command": "Команда очищення черги…",
+        "open-twitch-apps": "Створити/керувати застосунками Twitch",
+        "open-spotify-apps": "Створити/керувати застосунками Spotify",
+        "paste-token": "Вставити OAuth-токен…",
+        "pause-command": "Команда паузи…",
+        "play-command": "Команда відтворення…",
+        "prefix": "Префікс команд…",
+        "priority-command": "Команда пріоритету…",
+        "queue-command": "Команда черги…",
+        "reconnect": "Перепідключитися",
+        "remove-command": "Команда видалення…",
+        "remove-links": "Видалення посилань у чаті",
+        "request-command": "Команда замовлення…",
+        "role-broadcaster": "Лише стрімер",
+        "role-everyone": "Усі",
+        "role-follower": "Фоловери",
+        "role-moderator": "Модератори",
+        "role-subscriber": "Саби",
+        "role-vip": "ВІПи",
+        "skip-command": "Команда скіпу…",
+        "skip-threshold": "Поріг голосів для скіпу…",
+        "spotify": "Spotify",
+        "spotify-enable": "Увімкнути Spotify-посилання",
+        "spotify-clear": "Видалити облікові дані Spotify",
+        "spotify-client-id": "Вказати Spotify Client ID…",
+        "spotify-client-secret": "Вказати Spotify Client Secret…",
+        "spotify-help": "Як налаштувати Spotify…",
+        "status": "Показати стан підключення",
+        "twitch-help": "Як налаштувати Twitch…",
+        "volume-command": "Команда гучності…"
+      },
+      "name": "Замовлення пісень Twitch",
+      "prompt": {
+        "blocklist-entry": {
+          "label": "Назва або ім'я. Збіг без урахування регістру, за цілими словами."
+        },
+        "channel": {
+          "label": "Логін каналу Twitch (наприклад, your_name)",
+          "title": "Канал Twitch"
+        },
+        "client-id": {
+          "label": "Client ID з консолі розробника Twitch",
+          "title": "Client ID Twitch"
+        },
+        "cooldown": {
+          "label": "Скільки секунд глядач має чекати між замовленнями (0 — вимкнено)",
+          "title": "Кулдаун користувача"
+        },
+        "help-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда довідки"
+        },
+        "max-duration": {
+          "label": "Максимальна тривалість пісні в хвилинах (0 — вимкнено)",
+          "title": "Макс. тривалість пісні"
+        },
+        "max-per-user": {
+          "label": "Максимум активних замовлень на глядача (0 — вимкнено)",
+          "title": "Макс. замовлень на користувача"
+        },
+        "max-queue": {
+          "label": "Максимум майбутніх пісень (0 — вимкнено)",
+          "title": "Макс. довжина черги"
+        },
+        "now-playing-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда поточного треку"
+        },
+        "next-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда наступного треку"
+        },
+        "clear-queue-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда очищення черги"
+        },
+        "pause-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда паузи"
+        },
+        "play-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда відтворення"
+        },
+        "prefix": {
+          "label": "Префікс команд (зазвичай !)",
+          "title": "Префікс команд"
+        },
+        "priority-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда пріоритету"
+        },
+        "queue-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда черги"
+        },
+        "remove-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда видалення"
+        },
+        "request-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда замовлення"
+        },
+        "reward": {
+          "label": "Точна назва нагороди. Залиште порожнім, щоб приймати будь-яку нагороду балами каналу.",
+          "title": "Нагорода балами каналу"
+        },
+        "skip-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда скіпу"
+        },
+        "skip-threshold": {
+          "label": "Кількість голосів для скіпу (0 — вимкнено)",
+          "title": "Поріг голосів для скіпу"
+        },
+        "spotify-client-id": {
+          "label": "Необов'язково: Client ID з панелі розробника Spotify. Використовується для офіційного Web API (потрібен Spotify Premium).",
+          "title": "Spotify Client ID"
+        },
+        "spotify-client-secret": {
+          "label": "Необов'язково: Client Secret з панелі розробника Spotify (Settings → View client secret).",
+          "title": "Spotify Client Secret"
+        },
+        "volume-command": {
+          "label": "Назви команд через кому (без префікса)",
+          "title": "Команда гучності"
+        }
+      },
+      "status": {
+        "account": "Акаунт",
+        "bot": "Чат-бот",
+        "bot-not-connected": "Не підключено (відповідає акаунт стрімера)",
+        "channel": "Канал",
+        "channel-points": "Бали каналу",
+        "chat": "Чат",
+        "close": "Закрити",
+        "current-song": "Поточний трек",
+        "message": "Стан замовлень пісень Twitch",
+        "not-connected": "Не підключено",
+        "requests": "Відстежуваних замовлень",
+        "spotify": "Spotify",
+        "spotify-configured": "Облікові дані задано (Web API)",
+        "spotify-disabled": "Вимкнено",
+        "spotify-not-configured": "Без облікових даних (публічна сторінка)",
+        "title": "Замовлення пісень Twitch"
+      },
+      "token": {
+        "error-message": "Twitch відхилив цей токен. Переконайтеся, що він має scopes chat:read, chat:edit, channel:read:redemptions і channel:manage:redemptions.",
+        "error-title": "Недійсний токен Twitch",
+        "label": "OAuth access token",
+        "title": "Вставити OAuth-токен Twitch"
+      }
+    },
     "unobtrusive-player": {
       "description": "Запобігання спливання плеєру під час відтворення пісні",
       "name": "Ненав'язливий програвач"
