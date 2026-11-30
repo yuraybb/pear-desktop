@@ -1003,6 +1003,7 @@
         "skipped": "Поточний трек пропущено.",
         "song-not-found": "@{{user}} не вдалося знайти цю пісню.",
         "song-too-long": "@{{user}} пісня довша за {{minutes}} хв.",
+        "song-unavailable": "@{{user}} «{{title}}» недоступний на YouTube Music (видалений або заблокований у регіоні).",
         "spotify-not-found": "@{{user}} не вдалося знайти цей трек на YouTube Music.",
         "volume-set": "Гучність: {{volume}}%.",
         "volume-usage": "Використання: volume <0-100>"

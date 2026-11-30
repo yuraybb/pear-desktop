@@ -15,7 +15,7 @@ interface QueueFetchResult {
 
 interface QueueFetchData {
   queueContextParams: string;
-  queueInsertPosition: string;
+  queueInsertPosition?: string;
   videoIds: string[];
 }
 
@@ -156,6 +156,35 @@ const ensureRequestStyle = (): void => {
 };
 
 /**
+ * Resolves video ids through the player's queue endpoint. YouTube Music drops
+ * videos it cannot play, so a matching queue item means the id is playable.
+ */
+const fetchQueueItems = async (
+  videoIds: string[],
+  queueInsertPosition?: string,
+): Promise<QueueItem[]> => {
+  const queue = document.querySelector<QueueElement>('#queue');
+  const app = document.querySelector<YtMusicApp>('ytmusic-app');
+  const store = queue?.queue.store.store;
+  if (!queue || !app || !store) return [];
+
+  const data: QueueFetchData = {
+    queueContextParams: store.getState().queue.queueContextParams,
+    videoIds,
+  };
+  if (queueInsertPosition) data.queueInsertPosition = queueInsertPosition;
+
+  const result = await app.networkManager.fetch<
+    QueueFetchResult,
+    QueueFetchData
+  >('/music/get_queue', data);
+
+  return (result.queueDatas ?? [])
+    .map((entry) => entry.content)
+    .filter((entry): entry is QueueItem => entry !== undefined);
+};
+
+/**
  * Adds a song at an exact queue index. The core `peard:add-to-queue` handler
  * only supports "end" and "after current", which reverses the order of
  * consecutive requests.
@@ -165,22 +194,10 @@ const insertIntoQueue = async (
   index: number,
 ): Promise<void> => {
   const queue = document.querySelector<QueueElement>('#queue');
-  const app = document.querySelector<YtMusicApp>('ytmusic-app');
   const store = queue?.queue.store.store;
-  if (!queue || !app || !store) return;
+  if (!queue || !store) return;
 
-  const result = await app.networkManager.fetch<
-    QueueFetchResult,
-    QueueFetchData
-  >('/music/get_queue', {
-    queueContextParams: store.getState().queue.queueContextParams,
-    queueInsertPosition: 'INSERT_AFTER_CURRENT_VIDEO',
-    videoIds: [videoId],
-  });
-
-  const items = (result.queueDatas ?? [])
-    .map((entry) => entry.content)
-    .filter((entry): entry is QueueItem => entry !== undefined);
+  const items = await fetchQueueItems([videoId], 'INSERT_AFTER_CURRENT_VIDEO');
 
   if (items.length === 0) return;
 
@@ -251,6 +268,28 @@ export const renderer = {
       },
     );
 
+    ipc.on(
+      'twitch-sr:check',
+      async (requestId: string, videoId: string): Promise<void> => {
+        try {
+          const app = document.querySelector<YtMusicApp>('ytmusic-app');
+          const store =
+            document.querySelector<QueueElement>('#queue')?.queue.store.store;
+          if (!app || !store) throw new Error('Player is not ready');
+
+          const items = await fetchQueueItems([videoId]);
+          ipc.send('twitch-sr:check-result', requestId, items.length > 0);
+        } catch (error) {
+          ipc.send(
+            'twitch-sr:check-result',
+            requestId,
+            undefined,
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      },
+    );
+
     ipc.on('twitch-sr:play', (videoId: string): void => {
       const app = document.querySelector<YtMusicApp>('ytmusic-app');
       if (!app) return;
@@ -268,6 +307,7 @@ export const renderer = {
 
   stop({ ipc }: RendererContext<TwitchSongRequestsConfig>) {
     ipc.removeAllListeners('twitch-sr:search');
+    ipc.removeAllListeners('twitch-sr:check');
     ipc.removeAllListeners('twitch-sr:play');
     ipc.removeAllListeners('twitch-sr:insert-at');
     ipc.removeAllListeners('twitch-sr:requests');

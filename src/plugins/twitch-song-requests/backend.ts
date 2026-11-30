@@ -75,6 +75,11 @@ interface PendingSearch {
   timer: ReturnType<typeof setTimeout>;
 }
 
+interface PendingPlayabilityCheck {
+  resolve: (playable: boolean) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 interface AddRequestResult {
   ok: boolean;
   message: string;
@@ -117,7 +122,9 @@ let botIdentity: TwitchIdentity | null = null;
 let eventSubStatus: EventSubStatus = 'disconnected';
 
 let pendingSearches = new Map<string, PendingSearch>();
+let pendingChecks = new Map<string, PendingPlayabilityCheck>();
 let searchCounter = 0;
+let checkCounter = 0;
 let queuePromise: Promise<unknown> | null = null;
 let requestChain: Promise<void> = Promise.resolve();
 
@@ -293,6 +300,32 @@ const onSearchResult = (
   }
 
   pending.resolve(result);
+};
+
+const onCheckResult = (
+  _event: unknown,
+  requestId: unknown,
+  playable: unknown,
+  error: unknown,
+): void => {
+  const id = asString(requestId);
+  if (!id) return;
+
+  const pending = pendingChecks.get(id);
+  if (!pending) return;
+
+  clearTimeout(pending.timer);
+  pendingChecks.delete(id);
+
+  const message = asString(error);
+  if (message) {
+    warn('Playability check failed:', message);
+    // Fall back to the insert check in addToQueue instead of rejecting.
+    pending.resolve(true);
+    return;
+  }
+
+  pending.resolve(playable === true);
 };
 
 const connect = async (): Promise<void> => {
@@ -617,6 +650,40 @@ const resolveRequest = async (
 
   const results = await searchYtMusic(query);
   return results[0];
+};
+
+const PLAYABILITY_TIMEOUT_MS = 8000;
+
+/**
+ * YouTube Music silently drops videos that cannot be played (removed, blocked
+ * in the region, paid). Resolving the id through the player before inserting it
+ * rejects such requests instead of charging channel points for a song that
+ * never starts.
+ */
+const checkPlayable = async (videoId: string): Promise<boolean> => {
+  const ctx = context;
+  if (!ctx) return true;
+
+  return await new Promise<boolean>((resolve) => {
+    const requestId = `check-${(checkCounter += 1)}`;
+
+    const timer = setTimeout(() => {
+      pendingChecks.delete(requestId);
+      log('Playability check timed out, assuming playable:', videoId);
+      resolve(true);
+    }, PLAYABILITY_TIMEOUT_MS);
+
+    pendingChecks.set(requestId, { resolve, timer });
+
+    try {
+      ctx.ipc.send('twitch-sr:check', requestId, videoId);
+    } catch (error) {
+      clearTimeout(timer);
+      pendingChecks.delete(requestId);
+      warn('Playability check failed:', errorMessage(error));
+      resolve(true);
+    }
+  });
 };
 
 const addToQueue = async (
@@ -973,6 +1040,16 @@ const addSongRequest = async (
       message: t(key('chat.song-too-long'), {
         user: displayName,
         minutes: config.maxSongDurationMinutes,
+      }),
+    };
+  }
+
+  if (!(await checkPlayable(song.videoId))) {
+    return {
+      ok: false,
+      message: t(key('chat.song-unavailable'), {
+        user: displayName,
+        title: song.title,
       }),
     };
   }
@@ -1545,6 +1622,7 @@ export const start = async (ctx: BackendContext<Config>): Promise<void> => {
 
   ipcMain.on('peard:video-src-changed', onVideoSrcChanged);
   ipcMain.on('twitch-sr:search-result', onSearchResult);
+  ipcMain.on('twitch-sr:check-result', onCheckResult);
   ipcMain.on('twitch-sr:requests-ready', syncRendererRequests);
 
   await connect();
@@ -1555,6 +1633,7 @@ export const stop = (): void => {
 
   ipcMain.removeListener('peard:video-src-changed', onVideoSrcChanged);
   ipcMain.removeListener('twitch-sr:search-result', onSearchResult);
+  ipcMain.removeListener('twitch-sr:check-result', onCheckResult);
   ipcMain.removeListener('twitch-sr:requests-ready', syncRendererRequests);
 
   disconnect();
@@ -1567,6 +1646,14 @@ export const stop = (): void => {
   }
 
   pendingSearches = new Map();
+
+  for (const pending of pendingChecks.values()) {
+    clearTimeout(pending.timer);
+    pending.resolve(true);
+  }
+
+  pendingChecks = new Map();
+
   requests = [];
   currentSong = null;
   priorityRequest = null;
