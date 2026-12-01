@@ -1027,7 +1027,7 @@
         },
         "twitch-help": {
           "close": "Close",
-          "detail": "The plugin needs its own Twitch application Client ID. A Client Secret is not used.\n\n1. Open the Twitch developer console and register a new application.\n2. Name: any unique name, for example Pear Song Requests.\n3. OAuth Redirect URLs: http://localhost (Twitch requires a value, but device code flow does not use it).\n4. Category: Chat Bot. Client Type: Public.\n5. Copy the Client ID.\n6. In the plugin: Twitch account → Set Client ID…, then Sign in with Twitch (device code).\n\nLog in with the streamer account if you want channel point redemptions, link removal and replies in chat. Without an account, choose Anonymous mode (chat only): commands still work, but the plugin cannot write to chat or handle channel points.",
+          "detail": "The plugin needs its own Twitch application Client ID. A Client Secret is not used.\n\n1. Open the Twitch developer console and register a new application.\n2. Name: any unique name, for example Pear Song Requests.\n3. OAuth Redirect URLs: http://localhost (Twitch requires a value, but device code flow does not use it).\n4. Category: Chat Bot. Client Type: Public.\n5. Copy the Client ID.\n6. In the plugin: Twitch connection → Set Client ID…, then Sign in with Twitch (device code).\n\nLog in with the streamer account if you want channel point redemptions, link removal and replies in chat. Without an account, use Twitch connection → Anonymous mode → Read chat anonymously: commands still work, but the plugin cannot write to chat or handle channel points.",
           "message": "The plugin needs its own Twitch app.",
           "open": "Open Twitch console",
           "title": "Twitch setup"
@@ -1052,11 +1052,13 @@
         "title": "Sign in with Twitch"
       },
       "menu": {
-        "account": "Twitch account",
+        "account": "Twitch connection",
         "allow-duplicates": "Allow duplicate songs",
         "announce": "Reply in chat",
         "announce-now-playing": "Announce now playing",
-        "anonymous": "Anonymous mode (chat only)",
+        "anonymous": "Read chat anonymously",
+        "anonymous-help": "Anonymous mode limitations…",
+        "anonymous-section": "Anonymous mode",
         "blocklist": "Blocklist",
         "blocklist-add": "Add entry…",
         "blocklist-artists": "Blocked artists",

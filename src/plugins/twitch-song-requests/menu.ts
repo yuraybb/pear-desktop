@@ -703,6 +703,17 @@ const enableAnonymousMode = async (ctx: MenuContext<Config>): Promise<void> => {
   await apply(ctx, { anonymousMode: true, channel });
 };
 
+const showAnonymousHelp = async (ctx: MenuContext<Config>): Promise<void> => {
+  await dialog.showMessageBox(ctx.window, {
+    type: 'info',
+    title: t(key('login.anonymous-title')),
+    message: t(key('login.anonymous-message')),
+    detail: wrapDialogText(t(key('login.anonymous-detail'))),
+    buttons: [t(key('status.close'))],
+    defaultId: 0,
+  });
+};
+
 export const onMenu = async (
   ctx: MenuContext<Config>,
 ): Promise<MenuTemplate> => {
@@ -735,18 +746,8 @@ export const onMenu = async (
       submenu: [
         {
           label: t(key('menu.login')),
-          type: 'radio',
-          checked: !config.anonymousMode,
           click: async () => {
             await loginWithTwitch(ctx);
-          },
-        },
-        {
-          label: t(key('menu.anonymous')),
-          type: 'radio',
-          checked: config.anonymousMode,
-          click: async () => {
-            if (!config.anonymousMode) await enableAnonymousMode(ctx);
           },
         },
         {
@@ -755,7 +756,6 @@ export const onMenu = async (
             await pasteToken(ctx);
           },
         },
-        { type: 'separator' },
         {
           label: t(key('menu.client-id')),
           click: async () => {
@@ -767,12 +767,6 @@ export const onMenu = async (
             );
 
             if (value !== undefined) await apply(ctx, { clientId: value });
-          },
-        },
-        {
-          label: t(key('menu.twitch-help')),
-          click: async () => {
-            await showTwitchHelp(ctx);
           },
         },
         { type: 'separator' },
@@ -804,7 +798,6 @@ export const onMenu = async (
               : []),
           ],
         },
-        { type: 'separator' },
         {
           label: t(key('menu.disconnect')),
           click: async () => {
@@ -818,6 +811,36 @@ export const onMenu = async (
           },
         },
         { type: 'separator' },
+        {
+          label: t(key('menu.anonymous-section')),
+          submenu: [
+            {
+              label: t(key('menu.anonymous')),
+              type: 'checkbox',
+              checked: config.anonymousMode,
+              click: async (item) => {
+                if (item.checked) {
+                  await enableAnonymousMode(ctx);
+                } else {
+                  await apply(ctx, { anonymousMode: false });
+                }
+              },
+            },
+            {
+              label: t(key('menu.anonymous-help')),
+              click: async () => {
+                await showAnonymousHelp(ctx);
+              },
+            },
+          ],
+        },
+        { type: 'separator' },
+        {
+          label: t(key('menu.twitch-help')),
+          click: async () => {
+            await showTwitchHelp(ctx);
+          },
+        },
         {
           label: t(key('menu.open-twitch-apps')),
           click: () => {
