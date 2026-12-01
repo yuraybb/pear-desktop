@@ -950,7 +950,11 @@ export const onMenu = async (
             }
           },
         },
-        { type: 'separator' },
+      ],
+    },
+    {
+      label: t(key('menu.behavior')),
+      submenu: [
         {
           label: t(key('menu.announce')),
           type: 'checkbox',
@@ -975,6 +979,16 @@ export const onMenu = async (
             await apply(ctx, { allowDuplicates: item.checked });
           },
         },
+        { type: 'separator' },
+        {
+          label: t(key('menu.remove-links')),
+          type: 'checkbox',
+          checked: config.removeLinks,
+          enabled: !config.anonymousMode,
+          click: async (item) => {
+            await apply(ctx, { removeLinks: item.checked });
+          },
+        },
       ],
     },
     {
@@ -983,15 +997,6 @@ export const onMenu = async (
         blocklistMenu(ctx, config, 'blockedArtists'),
         blocklistMenu(ctx, config, 'blockedTracks'),
       ],
-    },
-    {
-      label: t(key('menu.remove-links')),
-      type: 'checkbox',
-      checked: config.removeLinks,
-      enabled: !config.anonymousMode,
-      click: async (item) => {
-        await apply(ctx, { removeLinks: item.checked });
-      },
     },
     {
       label: t(key('menu.channel-points')),
