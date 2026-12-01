@@ -727,23 +727,26 @@ export const onMenu = async (
       },
     },
     {
-      label: t(key('menu.channel')),
-      click: async () => {
-        const value = await askText(
-          ctx,
-          t(key('prompt.channel.title')),
-          t(key('prompt.channel.label')),
-          config.channel,
-        );
-
-        if (value !== undefined) {
-          await apply(ctx, { channel: value.replace(/^#/, '').toLowerCase() });
-        }
-      },
-    },
-    {
       label: t(key('menu.account')),
       submenu: [
+        {
+          label: t(key('menu.channel')),
+          click: async () => {
+            const value = await askText(
+              ctx,
+              t(key('prompt.channel.title')),
+              t(key('prompt.channel.label')),
+              config.channel,
+            );
+
+            if (value !== undefined) {
+              await apply(ctx, {
+                channel: value.replace(/^#/, '').toLowerCase(),
+              });
+            }
+          },
+        },
+        { type: 'separator' },
         {
           label: t(key('menu.login')),
           click: async () => {
