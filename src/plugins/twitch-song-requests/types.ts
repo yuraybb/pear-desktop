@@ -39,6 +39,11 @@ export interface TwitchSongRequestsConfig {
   channel: string;
   /** Login of the authenticated Twitch account (filled on login). */
   username: string;
+  /**
+   * Read chat anonymously (`justinfan` nick) instead of signing in. Chat is
+   * read-only: no replies, channel points, follower checks or moderation.
+   */
+  anonymousMode: boolean;
   /** Twitch application client id (public). */
   clientId: string;
   /** Spotify application client id (public). */
@@ -102,6 +107,7 @@ export const defaultConfig: TwitchSongRequestsConfig = {
   enabled: false,
   channel: '',
   username: '',
+  anonymousMode: false,
   clientId: '',
   spotifyClientId: '',
   spotifyClientSecret: '',

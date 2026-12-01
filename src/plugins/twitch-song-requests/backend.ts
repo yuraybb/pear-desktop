@@ -93,6 +93,7 @@ export interface ConnectionStatus {
   identity: TwitchIdentity | null;
   botChat: IrcStatus;
   botIdentity: TwitchIdentity | null;
+  anonymous: boolean;
   channel: string;
   requests: number;
   currentSong: CurrentSong | null;
@@ -175,6 +176,13 @@ const sayInChat = (text: string, replyToId?: string): void => {
   const sender = botIrc?.isConnected() ? botIrc : irc;
 
   if (!sender?.say(chatText, replyToId)) {
+    if (config.anonymousMode) {
+      // Anonymous chat is read-only, so replies become in-app notifications.
+      context?.ipc.send('twitch-sr:notice', chatText);
+      log('Chat reply shown in the app (anonymous mode):', chatText);
+      return;
+    }
+
     log('Chat reply not sent (Twitch account is not connected):', chatText);
     return;
   }
@@ -339,16 +347,18 @@ const connect = async (): Promise<void> => {
     return;
   }
 
-  api = new TwitchApi(
-    () => config,
-    async (patch) => {
-      await context?.setConfig(patch);
-      config = { ...config, ...patch };
-    },
-  );
+  api = config.anonymousMode
+    ? null
+    : new TwitchApi(
+        () => config,
+        async (patch) => {
+          await context?.setConfig(patch);
+          config = { ...config, ...patch };
+        },
+      );
 
-  const token = await api.getAccessToken();
-  const identity = token ? await api.validate() : null;
+  const token = api ? await api.getAccessToken() : null;
+  const identity = token && api ? await api.validate() : null;
 
   if (token && !identity) {
     warn('Twitch token is invalid or expired; chat will be read-only');
@@ -367,6 +377,7 @@ const connect = async (): Promise<void> => {
     onMessage: (message) => {
       if (
         config.removeLinks &&
+        !config.anonymousMode &&
         !isOwnChatMessage(message.message) &&
         LINK_PATTERN.test(message.message)
       ) {
@@ -389,53 +400,62 @@ const connect = async (): Promise<void> => {
   });
   irc.connect();
 
-  botApi = new TwitchApi(
-    () => config,
-    async (patch) => {
-      await context?.setConfig(patch);
-      config = { ...config, ...patch };
-    },
-    'bot',
-  );
-
-  const botToken = await botApi.getAccessToken();
-  botIdentity = botToken ? await botApi.validate() : null;
-
-  // Two IRC connections under the same nick would kick each other.
-  if (
-    botIdentity &&
-    identity &&
-    botIdentity.login.toLowerCase() === identity.login.toLowerCase()
-  ) {
-    warn(
-      'Bot account matches the streamer account; using the streamer account',
-    );
-    botIdentity = null;
-  }
-
-  if (botToken && botIdentity) {
-    botIrc = new TwitchIrcClient({
-      channel,
-      username: botIdentity.login,
-      token: botToken,
-      // The bot only writes: chat is read by the streamer account.
-      onMessage: () => {},
-      onStatus: (status, detail) => {
-        botChatStatus = status;
-        if (detail) warn(`Twitch bot chat ${status}: ${detail}`);
-      },
-    });
-    botIrc.connect();
-  } else {
+  if (config.anonymousMode) {
     botIdentity = null;
     botChatStatus = 'disconnected';
+  } else {
+    botApi = new TwitchApi(
+      () => config,
+      async (patch) => {
+        await context?.setConfig(patch);
+        config = { ...config, ...patch };
+      },
+      'bot',
+    );
+
+    const botToken = await botApi.getAccessToken();
+    botIdentity = botToken ? await botApi.validate() : null;
+
+    // Two IRC connections under the same nick would kick each other.
+    if (
+      botIdentity &&
+      identity &&
+      botIdentity.login.toLowerCase() === identity.login.toLowerCase()
+    ) {
+      warn(
+        'Bot account matches the streamer account; using the streamer account',
+      );
+      botIdentity = null;
+    }
+
+    if (botToken && botIdentity) {
+      botIrc = new TwitchIrcClient({
+        channel,
+        username: botIdentity.login,
+        token: botToken,
+        // The bot only writes: chat is read by the streamer account.
+        onMessage: () => {},
+        onStatus: (status, detail) => {
+          botChatStatus = status;
+          if (detail) warn(`Twitch bot chat ${status}: ${detail}`);
+        },
+      });
+      botIrc.connect();
+    } else {
+      botIdentity = null;
+      botChatStatus = 'disconnected';
+    }
   }
 
   if (!config.channelPointsEnabled) return;
 
-  if (!identity) {
-    eventSubStatus = 'error';
-    warn('Channel points require a valid Twitch account');
+  if (!identity || !api) {
+    eventSubStatus = config.anonymousMode ? 'disconnected' : 'error';
+    if (config.anonymousMode) {
+      log('Channel points are unavailable in anonymous mode');
+    } else {
+      warn('Channel points require a valid Twitch account');
+    }
     return;
   }
 
@@ -796,7 +816,7 @@ const followerCache = new Map<string, { value: boolean; at: number }>();
 let followerScopeWarned = false;
 
 const isFollower = async (message: ChatMessage): Promise<boolean> => {
-  if (!message.userId || !api) return false;
+  if (config.anonymousMode || !message.userId || !api) return false;
 
   const cached = followerCache.get(message.userId);
   if (cached && Date.now() - cached.at < FOLLOWER_CACHE_TTL_MS) {
@@ -852,8 +872,16 @@ const allow = async (
   if (roles.length === 0) return false;
   if (roles.includes('everyone')) return true;
 
-  const role = await resolveRole(message, roles.includes('follower'));
+  const role = await resolveRole(
+    message,
+    !config.anonymousMode && roles.includes('follower'),
+  );
   if (roles.includes(role)) return true;
+
+  if (config.anonymousMode && roles.includes('follower')) {
+    reply(message, t(key('chat.anonymous-follower')));
+    return false;
+  }
 
   reply(message, t(key('chat.no-permission')));
   return false;
@@ -1440,14 +1468,17 @@ const reply = (message: ChatMessage, text: string): void => {
   // Only the command message that will actually be removed loses its context:
   // mention the requester then, and keep threaded replies for everything else.
   const willBeDeleted =
-    config.removeLinks && LINK_PATTERN.test(message.message);
+    !config.anonymousMode &&
+    config.removeLinks &&
+    LINK_PATTERN.test(message.message);
   const chatText = truncateChat(
     willBeDeleted
       ? withMention(message.displayName, text)
       : stripLeadingMention(text, message),
   );
 
-  if (config.announceInChat) {
+  // Anonymous mode cannot write to chat, so always surface replies in the app.
+  if (config.announceInChat || config.anonymousMode) {
     sayInChat(chatText, willBeDeleted ? undefined : message.id);
   }
 
@@ -1674,6 +1705,7 @@ export const onConfigChange = async (newConfig: Config): Promise<void> => {
   const needsReconnect =
     previous.channel !== newConfig.channel ||
     previous.username !== newConfig.username ||
+    previous.anonymousMode !== newConfig.anonymousMode ||
     previous.botUsername !== newConfig.botUsername ||
     previous.clientId !== newConfig.clientId ||
     previous.channelPointsEnabled !== newConfig.channelPointsEnabled;
@@ -1693,6 +1725,7 @@ export const getConnectionStatus = (): ConnectionStatus => ({
   identity: api?.getIdentity() ?? null,
   botChat: botChatStatus,
   botIdentity,
+  anonymous: config.anonymousMode,
   channel: config.channel,
   requests: requests.length,
   currentSong,

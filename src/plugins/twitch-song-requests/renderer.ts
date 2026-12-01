@@ -1,3 +1,5 @@
+import { createAddToToastAction } from '@/plugins/utils/renderer';
+
 import { asJsonObject, asString, warn } from './utils';
 
 import type { TwitchSongRequestsConfig } from './types';
@@ -238,6 +240,15 @@ export const renderer = {
 
     ipc.send('twitch-sr:requests-ready');
 
+    // Anonymous mode cannot write to chat, so replies are shown in the app.
+    ipc.on('twitch-sr:notice', (text: unknown): void => {
+      if (typeof text !== 'string' || !text) return;
+
+      document
+        .querySelector<AppElement>('ytmusic-app')
+        ?.handleAddToToastAction?.(createAddToToastAction(text));
+    });
+
     ipc.on(
       'twitch-sr:search',
       async (requestId: string, query: string): Promise<void> => {
@@ -311,6 +322,7 @@ export const renderer = {
     ipc.removeAllListeners('twitch-sr:play');
     ipc.removeAllListeners('twitch-sr:insert-at');
     ipc.removeAllListeners('twitch-sr:requests');
+    ipc.removeAllListeners('twitch-sr:notice');
 
     queueObserver?.disconnect();
     queueObserver = null;

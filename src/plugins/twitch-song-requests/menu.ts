@@ -414,17 +414,23 @@ const showStatus = async (ctx: MenuContext<Config>): Promise<void> => {
 
   const lines = [
     `${t(key('status.chat'))}: ${status.chat}`,
-    `${t(key('status.channel-points'))}: ${status.eventsub}`,
+    `${t(key('status.channel-points'))}: ${
+      status.anonymous ? t(key('status.unavailable')) : status.eventsub
+    }`,
     `${t(key('status.channel'))}: ${status.channel || '—'}`,
     `${t(key('status.account'))}: ${
-      identity
-        ? `${identity.login} (${identity.scopes.join(', ')})`
-        : t(key('status.not-connected'))
+      status.anonymous
+        ? t(key('status.anonymous'))
+        : identity
+          ? `${identity.login} (${identity.scopes.join(', ')})`
+          : t(key('status.not-connected'))
     }`,
     `${t(key('status.bot'))}: ${
-      status.botIdentity
-        ? `${status.botIdentity.login} (${status.botChat})`
-        : t(key('status.bot-not-connected'))
+      status.anonymous
+        ? t(key('status.unavailable'))
+        : status.botIdentity
+          ? `${status.botIdentity.login} (${status.botChat})`
+          : t(key('status.bot-not-connected'))
     }`,
     `${t(key('status.requests'))}: ${status.requests}`,
     `${t(key('status.spotify'))}: ${
@@ -541,6 +547,7 @@ const loginWithTwitch = async (ctx: MenuContext<Config>): Promise<void> => {
 
     await ctx.setConfig({
       clientId,
+      anonymousMode: false,
       accessToken: await encryptSecret(tokens.accessToken),
       refreshToken: await encryptSecret(tokens.refreshToken ?? ''),
       tokenExpiresAt: Date.now() + secondsToMs(tokens.expiresIn),
@@ -656,6 +663,7 @@ const pasteToken = async (ctx: MenuContext<Config>): Promise<void> => {
   }
 
   await apply(ctx, {
+    anonymousMode: false,
     accessToken: await encryptSecret(cleanToken),
     refreshToken: '',
     tokenExpiresAt: Date.now() + secondsToMs(identity.expiresIn),
@@ -663,6 +671,36 @@ const pasteToken = async (ctx: MenuContext<Config>): Promise<void> => {
     channel: current.channel.trim() || identity.login,
   });
   await reconnectTwitch();
+};
+
+const enableAnonymousMode = async (ctx: MenuContext<Config>): Promise<void> => {
+  const current = await ctx.getConfig();
+
+  let channel = current.channel.trim().replace(/^#/, '').toLowerCase();
+  if (!channel) {
+    channel =
+      (await askText(
+        ctx,
+        t(key('prompt.channel.title')),
+        t(key('prompt.channel.label')),
+        '',
+      )) ?? '';
+    if (!channel) return;
+  }
+
+  const { response } = await dialog.showMessageBox(ctx.window, {
+    type: 'info',
+    title: t(key('login.anonymous-title')),
+    message: t(key('login.anonymous-message')),
+    detail: wrapDialogText(t(key('login.anonymous-detail'))),
+    buttons: [t(key('login.anonymous-enable')), t(key('login.cancel'))],
+    defaultId: 1,
+    cancelId: 1,
+  });
+
+  if (response !== 0) return;
+
+  await apply(ctx, { anonymousMode: true, channel });
 };
 
 export const onMenu = async (
@@ -696,9 +734,25 @@ export const onMenu = async (
       label: t(key('menu.account')),
       submenu: [
         {
-          label: t(key('menu.twitch-help')),
+          label: t(key('menu.login')),
+          type: 'radio',
+          checked: !config.anonymousMode,
           click: async () => {
-            await showTwitchHelp(ctx);
+            await loginWithTwitch(ctx);
+          },
+        },
+        {
+          label: t(key('menu.anonymous')),
+          type: 'radio',
+          checked: config.anonymousMode,
+          click: async () => {
+            if (!config.anonymousMode) await enableAnonymousMode(ctx);
+          },
+        },
+        {
+          label: t(key('menu.paste-token')),
+          click: async () => {
+            await pasteToken(ctx);
           },
         },
         { type: 'separator' },
@@ -716,20 +770,15 @@ export const onMenu = async (
           },
         },
         {
-          label: t(key('menu.login')),
+          label: t(key('menu.twitch-help')),
           click: async () => {
-            await loginWithTwitch(ctx);
-          },
-        },
-        {
-          label: t(key('menu.paste-token')),
-          click: async () => {
-            await pasteToken(ctx);
+            await showTwitchHelp(ctx);
           },
         },
         { type: 'separator' },
         {
           label: t(key('menu.bot-account')),
+          enabled: !config.anonymousMode,
           submenu: [
             {
               label: t(key('menu.bot-login')),
@@ -763,6 +812,7 @@ export const onMenu = async (
               accessToken: '',
               refreshToken: '',
               tokenExpiresAt: 0,
+              anonymousMode: false,
             });
             await reconnectTwitch();
           },
@@ -972,12 +1022,14 @@ export const onMenu = async (
       label: t(key('menu.remove-links')),
       type: 'checkbox',
       checked: config.removeLinks,
+      enabled: !config.anonymousMode,
       click: async (item) => {
         await apply(ctx, { removeLinks: item.checked });
       },
     },
     {
       label: t(key('menu.channel-points')),
+      enabled: !config.anonymousMode,
       submenu: [
         {
           label: t(key('menu.channel-points-enable')),

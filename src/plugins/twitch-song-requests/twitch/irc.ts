@@ -196,11 +196,12 @@ export class TwitchIrcClient {
 
       this.reconnectAttempt = 0;
       const username = this.options.username ?? this.anonymousNick;
-      const password = this.options.token
-        ? `oauth:${this.options.token.replace(/^oauth:/, '')}`
-        : 'SCHMOOPIIE';
 
-      this.sendRaw(`PASS ${password}`);
+      // Anonymous viewers connect as `justinfan…` without a PASS.
+      if (this.options.token) {
+        this.sendRaw(`PASS oauth:${this.options.token.replace(/^oauth:/, '')}`);
+      }
+
       this.sendRaw(`NICK ${username}`);
       this.sendRaw('CAP REQ :twitch.tv/tags twitch.tv/commands');
       this.sendRaw(`JOIN #${this.options.channel}`);

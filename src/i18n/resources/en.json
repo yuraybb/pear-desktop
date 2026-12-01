@@ -964,6 +964,7 @@
       "chat": {
         "add-failed": "@{{user}} I couldn't add that song to the queue.",
         "added": "@{{user}} added \"{{title}}\"{{author}} to the queue (position {{position}}).",
+        "anonymous-follower": "Follower-only commands are unavailable in anonymous mode.",
         "blocked-artist": "@{{user}} the streamer blocked this artist ({{entry}}).",
         "blocked-track": "@{{user}} the streamer blocked this track ({{entry}}).",
         "cooldown": "@{{user}} wait {{seconds}}s before requesting again.",
@@ -1026,13 +1027,17 @@
         },
         "twitch-help": {
           "close": "Close",
-          "detail": "The plugin needs its own Twitch application Client ID. A Client Secret is not used.\n\n1. Open the Twitch developer console and register a new application.\n2. Name: any unique name, for example Pear Song Requests.\n3. OAuth Redirect URLs: http://localhost (Twitch requires a value, but device code flow does not use it).\n4. Category: Chat Bot. Client Type: Public.\n5. Copy the Client ID.\n6. In the plugin: Twitch account → Set Client ID…, then Login with Twitch (device code).\n\nLog in with the streamer account if you want channel point redemptions. Required permissions are requested automatically.",
+          "detail": "The plugin needs its own Twitch application Client ID. A Client Secret is not used.\n\n1. Open the Twitch developer console and register a new application.\n2. Name: any unique name, for example Pear Song Requests.\n3. OAuth Redirect URLs: http://localhost (Twitch requires a value, but device code flow does not use it).\n4. Category: Chat Bot. Client Type: Public.\n5. Copy the Client ID.\n6. In the plugin: Twitch account → Set Client ID…, then Sign in with Twitch (device code).\n\nLog in with the streamer account if you want channel point redemptions, link removal and replies in chat. Without an account, choose Anonymous mode (chat only): commands still work, but the plugin cannot write to chat or handle channel points.",
           "message": "The plugin needs its own Twitch app.",
           "open": "Open Twitch console",
           "title": "Twitch setup"
         }
       },
       "login": {
+        "anonymous-detail": "Works: reading chat commands, song requests, priority, queue, limits, blocklists, skip voting, and playback control (roles come from Twitch chat badges).\n\nUnavailable: replying in chat (replies are shown as notifications in the app), channel points, automatic link removal, follower-only commands, the chat bot account, and moderation of other messages.",
+        "anonymous-enable": "Enable anonymous mode",
+        "anonymous-message": "Read chat without a Twitch account?",
+        "anonymous-title": "Anonymous mode (chat only)",
         "bot-success-message": "The bot will answer in chat as {{login}}.",
         "bot-success-title": "Bot connected",
         "cancel": "Cancel",
@@ -1044,13 +1049,14 @@
         "open-page": "Open Twitch page",
         "success-message": "Connected as {{login}}.",
         "success-title": "Twitch connected",
-        "title": "Login with Twitch"
+        "title": "Sign in with Twitch"
       },
       "menu": {
         "account": "Twitch account",
         "allow-duplicates": "Allow duplicate songs",
         "announce": "Reply in chat",
         "announce-now-playing": "Announce now playing",
+        "anonymous": "Anonymous mode (chat only)",
         "blocklist": "Blocklist",
         "blocklist-add": "Add entry…",
         "blocklist-artists": "Blocked artists",
@@ -1059,7 +1065,7 @@
         "blocklist-show": "Show list",
         "blocklist-tracks": "Blocked tracks",
         "bot-account": "Chat bot",
-        "bot-login": "Login with bot account…",
+        "bot-login": "Sign in with bot account…",
         "bot-logout": "Remove bot account",
         "channel": "Twitch channel…",
         "channel-points": "Channel points",
@@ -1087,7 +1093,7 @@
         "disconnect": "Disconnect",
         "help-command": "Help command…",
         "limits": "Requests & limits",
-        "login": "Login with Twitch (device code)",
+        "login": "Sign in with Twitch (device code)",
         "max-duration": "Max song duration (minutes)…",
         "max-per-user": "Max requests per user…",
         "max-queue": "Max queue length…",
@@ -1224,6 +1230,7 @@
       },
       "status": {
         "account": "Account",
+        "anonymous": "Anonymous mode (chat only)",
         "bot": "Chat bot",
         "bot-not-connected": "Not connected (streamer account answers)",
         "channel": "Channel",
@@ -1238,7 +1245,8 @@
         "spotify-configured": "Credentials set (Web API)",
         "spotify-disabled": "Disabled",
         "spotify-not-configured": "No credentials (public page)",
-        "title": "Twitch Song Requests"
+        "title": "Twitch Song Requests",
+        "unavailable": "Unavailable in anonymous mode"
       },
       "token": {
         "error-message": "Twitch rejected this token. Make sure it has the chat:read, chat:edit, channel:read:redemptions and channel:manage:redemptions scopes.",
