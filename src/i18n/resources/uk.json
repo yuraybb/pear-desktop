@@ -1053,7 +1053,6 @@
         "allow-duplicates": "Дозволяти повторювані пісні",
         "announce": "Відповідати в чаті",
         "announce-now-playing": "Оголошувати поточний трек",
-        "anonymous": "Читати чат анонімно",
         "anonymous-help": "Обмеження анонімного режиму…",
         "anonymous-section": "Анонімний режим",
         "blocklist": "Заблоковані",
@@ -1066,7 +1065,7 @@
         "bot-account": "Чат-бот",
         "bot-login": "Увійти бот-акаунтом…",
         "bot-logout": "Видалити бот-акаунт",
-        "channel": "Канал Twitch…",
+        "channel": "Канал…",
         "channel-points": "Бали каналу",
         "channel-points-cancel": "Повертати бали за невдалі редемпшени",
         "channel-points-enable": "Увімкнути редемпшени балів каналу",
@@ -1101,7 +1100,6 @@
         "clear-queue-command": "Команда очищення черги…",
         "open-twitch-apps": "Створити/керувати застосунками Twitch",
         "open-spotify-apps": "Створити/керувати застосунками Spotify",
-        "paste-token": "Вставити OAuth-токен…",
         "pause-command": "Команда паузи…",
         "play-command": "Команда відтворення…",
         "prefix": "Префікс команд…",
@@ -1249,9 +1247,7 @@
       },
       "token": {
         "error-message": "Twitch відхилив цей токен. Переконайтеся, що він має scopes chat:read, chat:edit, channel:read:redemptions і channel:manage:redemptions.",
-        "error-title": "Недійсний токен Twitch",
-        "label": "OAuth access token",
-        "title": "Вставити OAuth-токен Twitch"
+        "error-title": "Недійсний токен Twitch"
       }
     },
     "unobtrusive-player": {

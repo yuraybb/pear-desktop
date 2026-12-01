@@ -639,53 +639,27 @@ const loginWithBot = async (ctx: MenuContext<Config>): Promise<void> => {
   }
 };
 
-const pasteToken = async (ctx: MenuContext<Config>): Promise<void> => {
+const setAnonymousChannel = async (ctx: MenuContext<Config>): Promise<void> => {
   const current = await ctx.getConfig();
-  const token = await askText(
+  const value = await askText(
     ctx,
-    t(key('token.title')),
-    t(key('token.label')),
-    '',
-    { type: 'password' },
+    t(key('prompt.channel.title')),
+    t(key('prompt.channel.label')),
+    current.anonymousChannel,
   );
 
-  if (!token) return;
+  if (value === undefined) return;
 
-  const cleanToken = token.replace(/^oauth:/, '');
-  const identity = await validateToken(cleanToken);
+  const channel = value.replace(/^#/, '').toLowerCase();
 
-  if (!identity) {
-    dialog.showErrorBox(
-      t(key('token.error-title')),
-      t(key('token.error-message')),
-    );
+  if (!channel) {
+    await apply(ctx, { anonymousMode: false, anonymousChannel: '' });
     return;
   }
 
-  await apply(ctx, {
-    anonymousMode: false,
-    accessToken: await encryptSecret(cleanToken),
-    refreshToken: '',
-    tokenExpiresAt: Date.now() + secondsToMs(identity.expiresIn),
-    username: identity.login,
-    channel: current.channel.trim() || identity.login,
-  });
-  await reconnectTwitch();
-};
-
-const enableAnonymousMode = async (ctx: MenuContext<Config>): Promise<void> => {
-  const current = await ctx.getConfig();
-
-  let channel = current.channel.trim().replace(/^#/, '').toLowerCase();
-  if (!channel) {
-    channel =
-      (await askText(
-        ctx,
-        t(key('prompt.channel.title')),
-        t(key('prompt.channel.label')),
-        '',
-      )) ?? '';
-    if (!channel) return;
+  if (current.anonymousMode) {
+    await apply(ctx, { anonymousChannel: channel });
+    return;
   }
 
   const { response } = await dialog.showMessageBox(ctx.window, {
@@ -694,27 +668,13 @@ const enableAnonymousMode = async (ctx: MenuContext<Config>): Promise<void> => {
     message: t(key('login.anonymous-message')),
     detail: wrapDialogText(t(key('login.anonymous-detail'))),
     buttons: [t(key('login.anonymous-enable')), t(key('login.cancel'))],
-    defaultId: 1,
+    defaultId: 0,
     cancelId: 1,
   });
 
   if (response !== 0) return;
 
-  await apply(ctx, { anonymousMode: true, channel });
-};
-
-const editChannel = async (ctx: MenuContext<Config>): Promise<void> => {
-  const config = await ctx.getConfig();
-  const value = await askText(
-    ctx,
-    t(key('prompt.channel.title')),
-    t(key('prompt.channel.label')),
-    config.channel,
-  );
-
-  if (value !== undefined) {
-    await apply(ctx, { channel: value.replace(/^#/, '').toLowerCase() });
-  }
+  await apply(ctx, { anonymousMode: true, anonymousChannel: channel });
 };
 
 const showAnonymousHelp = async (ctx: MenuContext<Config>): Promise<void> => {
@@ -747,23 +707,11 @@ export const onMenu = async (
           label: t(key('menu.anonymous-section')),
           submenu: [
             {
-              label: config.channel
-                ? `${t(key('menu.channel'))}: #${config.channel}`
+              label: config.anonymousChannel
+                ? `${t(key('menu.channel'))}: #${config.anonymousChannel}`
                 : t(key('menu.channel')),
               click: async () => {
-                await editChannel(ctx);
-              },
-            },
-            {
-              label: t(key('menu.anonymous')),
-              type: 'checkbox',
-              checked: config.anonymousMode,
-              click: async (item) => {
-                if (item.checked) {
-                  await enableAnonymousMode(ctx);
-                } else {
-                  await apply(ctx, { anonymousMode: false });
-                }
+                await setAnonymousChannel(ctx);
               },
             },
             { type: 'separator' },
@@ -780,12 +728,6 @@ export const onMenu = async (
           label: t(key('menu.login')),
           click: async () => {
             await loginWithTwitch(ctx);
-          },
-        },
-        {
-          label: t(key('menu.paste-token')),
-          click: async () => {
-            await pasteToken(ctx);
           },
         },
         {

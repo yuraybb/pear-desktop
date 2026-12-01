@@ -69,6 +69,16 @@ const commandNames = (value: string): string[] =>
 const primaryCommandName = (value: string, fallback: string): string =>
   commandNames(value)[0] ?? fallback;
 
+/**
+ * Channel used for the current mode: the anonymous mode has its own channel
+ * setting, so signing in with Twitch never picks up the anonymous one.
+ */
+const activeChannel = (): string => {
+  const value = config.anonymousMode ? config.anonymousChannel : config.channel;
+
+  return value.trim().replace(/^#/, '').toLowerCase();
+};
+
 interface PendingSearch {
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
@@ -213,7 +223,7 @@ const deleteChatMessage = async (
   const id = (messageId ?? '').replace(/[^A-Za-z0-9-]/g, '');
   if (!id) return;
 
-  const channel = config.channel.trim().replace(/^#/, '').toLowerCase();
+  const channel = activeChannel();
   if (!channel) return;
 
   const accounts = [api, botApi].filter(
@@ -341,7 +351,7 @@ const connect = async (): Promise<void> => {
   followerCache.clear();
   followerScopeWarned = false;
 
-  const channel = config.channel.trim().replace(/^#/, '').toLowerCase();
+  const channel = activeChannel();
   if (!channel) {
     log('Twitch channel is not configured');
     return;
@@ -1701,9 +1711,10 @@ export const onConfigChange = async (newConfig: Config): Promise<void> => {
 
   // Token refreshes also update the config, so only reconnect for settings that
   // actually change the connection. The menu calls `reconnectTwitch` explicitly
-  // after login, token paste and logout.
+  // after login and logout.
   const needsReconnect =
     previous.channel !== newConfig.channel ||
+    previous.anonymousChannel !== newConfig.anonymousChannel ||
     previous.username !== newConfig.username ||
     previous.anonymousMode !== newConfig.anonymousMode ||
     previous.botUsername !== newConfig.botUsername ||
@@ -1726,7 +1737,7 @@ export const getConnectionStatus = (): ConnectionStatus => ({
   botChat: botChatStatus,
   botIdentity,
   anonymous: config.anonymousMode,
-  channel: config.channel,
+  channel: activeChannel(),
   requests: requests.length,
   currentSong,
 });

@@ -1056,7 +1056,6 @@
         "allow-duplicates": "Allow duplicate songs",
         "announce": "Reply in chat",
         "announce-now-playing": "Announce now playing",
-        "anonymous": "Read chat anonymously",
         "anonymous-help": "Anonymous mode limitations…",
         "anonymous-section": "Anonymous mode",
         "blocklist": "Blocklist",
@@ -1069,7 +1068,7 @@
         "bot-account": "Chat bot",
         "bot-login": "Sign in with bot account…",
         "bot-logout": "Remove bot account",
-        "channel": "Twitch channel…",
+        "channel": "Channel…",
         "channel-points": "Channel points",
         "channel-points-cancel": "Refund failed redemptions",
         "channel-points-enable": "Enable channel point redemptions",
@@ -1104,7 +1103,6 @@
         "clear-queue-command": "Clear queue command…",
         "open-twitch-apps": "Create/manage Twitch apps",
         "open-spotify-apps": "Create/manage Spotify apps",
-        "paste-token": "Paste OAuth token…",
         "pause-command": "Pause command…",
         "play-command": "Play command…",
         "prefix": "Command prefix…",
@@ -1252,9 +1250,7 @@
       },
       "token": {
         "error-message": "Twitch rejected this token. Make sure it has the chat:read, chat:edit, channel:read:redemptions and channel:manage:redemptions scopes.",
-        "error-title": "Invalid Twitch token",
-        "label": "OAuth access token",
-        "title": "Paste Twitch OAuth token"
+        "error-title": "Invalid Twitch token"
       }
     },
     "unobtrusive-player": {

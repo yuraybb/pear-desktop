@@ -44,6 +44,11 @@ export interface TwitchSongRequestsConfig {
    * read-only: no replies, channel points, follower checks or moderation.
    */
   anonymousMode: boolean;
+  /**
+   * Twitch channel login (without the leading #) used by the anonymous mode.
+   * It is ignored while a Twitch account is signed in.
+   */
+  anonymousChannel: string;
   /** Twitch application client id (public). */
   clientId: string;
   /** Spotify application client id (public). */
@@ -108,6 +113,7 @@ export const defaultConfig: TwitchSongRequestsConfig = {
   channel: '',
   username: '',
   anonymousMode: false,
+  anonymousChannel: '',
   clientId: '',
   spotifyClientId: '',
   spotifyClientSecret: '',
