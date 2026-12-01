@@ -725,23 +725,61 @@ export const onMenu = async (
         },
         { type: 'separator' },
         {
-          label: t(key('menu.login')),
-          click: async () => {
-            await loginWithTwitch(ctx);
-          },
-        },
-        {
-          label: t(key('menu.client-id')),
-          click: async () => {
-            const value = await askText(
-              ctx,
-              t(key('prompt.client-id.title')),
-              t(key('prompt.client-id.label')),
-              config.clientId,
-            );
+          label: t(key('menu.account-section')),
+          submenu: [
+            {
+              label: t(key('menu.login')),
+              click: async () => {
+                await loginWithTwitch(ctx);
+              },
+            },
+            {
+              label: t(key('menu.client-id')),
+              click: async () => {
+                const value = await askText(
+                  ctx,
+                  t(key('prompt.client-id.title')),
+                  t(key('prompt.client-id.label')),
+                  config.clientId,
+                );
 
-            if (value !== undefined) await apply(ctx, { clientId: value });
-          },
+                if (value !== undefined) await apply(ctx, { clientId: value });
+              },
+            },
+            { type: 'separator' },
+            {
+              label: t(key('menu.disconnect')),
+              click: async () => {
+                await apply(ctx, {
+                  accessToken: '',
+                  refreshToken: '',
+                  tokenExpiresAt: 0,
+                  anonymousMode: false,
+                });
+                await reconnectTwitch();
+              },
+            },
+            { type: 'separator' },
+            {
+              label: t(key('menu.twitch-help')),
+              click: async () => {
+                await showTwitchHelp(ctx);
+              },
+            },
+            {
+              label: t(key('menu.open-twitch-apps')),
+              click: () => {
+                shell
+                  .openExternal('https://dev.twitch.tv/console/apps')
+                  .catch((error: unknown) => {
+                    dialog.showErrorBox(
+                      t(key('dialog.error-title')),
+                      errorMessage(error),
+                    );
+                  });
+              },
+            },
+          ],
         },
         { type: 'separator' },
         {
@@ -771,38 +809,6 @@ export const onMenu = async (
                 ]
               : []),
           ],
-        },
-        {
-          label: t(key('menu.disconnect')),
-          click: async () => {
-            await apply(ctx, {
-              accessToken: '',
-              refreshToken: '',
-              tokenExpiresAt: 0,
-              anonymousMode: false,
-            });
-            await reconnectTwitch();
-          },
-        },
-        { type: 'separator' },
-        {
-          label: t(key('menu.twitch-help')),
-          click: async () => {
-            await showTwitchHelp(ctx);
-          },
-        },
-        {
-          label: t(key('menu.open-twitch-apps')),
-          click: () => {
-            shell
-              .openExternal('https://dev.twitch.tv/console/apps')
-              .catch((error: unknown) => {
-                dialog.showErrorBox(
-                  t(key('dialog.error-title')),
-                  errorMessage(error),
-                );
-              });
-          },
         },
       ],
     },

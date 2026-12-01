@@ -1053,6 +1053,7 @@
       },
       "menu": {
         "account": "Twitch connection",
+        "account-section": "Connect account",
         "allow-duplicates": "Allow duplicate songs",
         "announce": "Reply in chat",
         "announce-now-playing": "Announce now playing",

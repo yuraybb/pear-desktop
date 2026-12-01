@@ -1050,6 +1050,7 @@
       },
       "menu": {
         "account": "Підключення Twitch",
+        "account-section": "Підключити акаунт",
         "allow-duplicates": "Дозволяти повторювані пісні",
         "announce": "Відповідати в чаті",
         "announce-now-playing": "Оголошувати поточний трек",
