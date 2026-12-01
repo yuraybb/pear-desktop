@@ -766,19 +766,6 @@ export const onMenu = async (
                 await showTwitchHelp(ctx);
               },
             },
-            {
-              label: t(key('menu.open-twitch-apps')),
-              click: () => {
-                shell
-                  .openExternal('https://dev.twitch.tv/console/apps')
-                  .catch((error: unknown) => {
-                    dialog.showErrorBox(
-                      t(key('dialog.error-title')),
-                      errorMessage(error),
-                    );
-                  });
-              },
-            },
           ],
         },
         { type: 'separator' },

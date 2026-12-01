@@ -52,28 +52,23 @@
    ```
 2. Відкрийте **Settings → Plugins → Twitch Song Requests**.
 3. Увімкніть плагін.
-4. Налаштуйте канал і підключіть акаунт Twitch (див. нижче).
+4. Вкажіть канал для анонімного режиму або увійдіть через Twitch (див. нижче).
 
 ## Створення Twitch-застосунку
 
-Плагіну потрібен власний Client ID. Він публічний, секрет (Client Secret) не
+Плагіну потрібен власний Client ID. Він публічний, Client Secret не
 використовується.
 
-1. Перейдіть на <https://dev.twitch.tv/console/apps>.
-2. Натисніть **Register Your Application**.
-3. Заповніть поля:
-   - **Name** — будь-яка унікальна назва, наприклад `Pear Song Requests`.
-   - **OAuth Redirect URLs** — `http://localhost` (для Device Code Flow
-     фактично не використовується, але Twitch вимагає заповнити поле).
-   - **Category** — `Chat Bot`.
-   - **Client Type** — `Public` (або `Confidential`, якщо хочете; Client Secret
-     все одно не потрібен).
-4. Збережіть і скопіюйте **Client ID**.
-5. У плагіні: **Twitch connection → Connect account → Set Client ID…** і вставте
-   значення.
+1. Відкрийте <https://dev.twitch.tv/console/apps> і натисніть **Register Your
+   Application**.
+2. **OAuth Redirect URL** — `http://localhost` (обов'язкове поле, яке плагін не
+   використовує).
+3. **Client Type** — `Public`.
+4. Скопіюйте **Client ID** і вкажіть його в **Twitch connection → Connect
+   account → Set Client ID…**.
 
 Ця ж інструкція доступна в застосунку: **Twitch connection → Connect account →
-How to set up Twitch…** (з кнопкою переходу в консоль розробника).
+How to set up Twitch…** (кнопка відкриває консоль розробника).
 
 ## Spotify-посилання
 
