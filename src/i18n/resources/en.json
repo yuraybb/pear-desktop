@@ -1034,7 +1034,7 @@
         }
       },
       "login": {
-        "anonymous-detail": "Works: reading chat commands, song requests, priority, queue, limits, blocklists, skip voting and playback control.\n\nUnavailable: replying in chat, channel points, automatic link removal, follower-only commands, the chat bot account and moderation of other messages.",
+        "anonymous-detail": "Anonymous mode connects to a Twitch channel chat without a Twitch account. Just enter the channel name — that's it.\n\nWorks: song requests, queue, priority, skip voting, limits, blocklists and playback control.\n\nNeeds a Twitch account: replying in chat, channel points, link removal, follower-only commands and the chat bot.",
         "anonymous-enable": "Enable anonymous mode",
         "anonymous-message": "Read chat without a Twitch account?",
         "anonymous-title": "Anonymous mode",
