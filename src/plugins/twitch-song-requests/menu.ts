@@ -801,7 +801,7 @@ export const onMenu = async (
         },
         { type: 'separator' },
         {
-          label: t(key('menu.bot-account')),
+          label: t(key('menu.bot-section')),
           enabled: !config.anonymousMode,
           submenu: [
             {

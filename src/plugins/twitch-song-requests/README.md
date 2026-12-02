@@ -171,13 +171,14 @@ Twitch…** або **Twitch connection → Anonymous mode → Enter nickname…*
 Відповідати глядачам може окремий Twitch-акаунт, щоб повідомлення не йшли від
 імені стрімера.
 
-1. У плагіні: **Twitch connection → Chat bot → Sign in with bot account…**.
+1. У плагіні: **Twitch connection → Bot account (optional) → Sign in with bot
+   account…**.
 2. Введіть код на сторінці Twitch так само, як для основного акаунта.
 
 Боту потрібні лише scopes `chat:read` і `chat:edit`. Якщо бот не підключений або
 його токен недійсний, плагін відповідає з акаунта стрімера. Прибрати бота:
-**Twitch connection → Chat bot → Disconnect**. Довідка: **Chat bot →
-About the chat bot…**.
+**Twitch connection → Bot account (optional) → Disconnect**. Довідка: **Bot
+account (optional) → About the bot account…**.
 
 Підключення бота не замінює основний акаунт: чат читається й бали каналу
 обробляються основним акаунтом, а бот лише пише повідомлення. Якщо бот —
