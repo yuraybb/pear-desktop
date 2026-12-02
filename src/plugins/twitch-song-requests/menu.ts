@@ -719,12 +719,26 @@ export const onMenu = async (
           submenu: [
             {
               label: config.anonymousChannel
-                ? `${t(key('menu.channel'))}: #${config.anonymousChannel}`
-                : t(key('menu.channel')),
+                ? `${t(key('menu.channel'))}: ${config.anonymousChannel}`
+                : t(key('menu.enter-channel')),
               click: async () => {
                 await setAnonymousChannel(ctx);
               },
             },
+            ...(config.anonymousMode
+              ? [
+                  {
+                    label: t(key('menu.disconnect')),
+                    click: async () => {
+                      await apply(ctx, {
+                        anonymousMode: false,
+                        anonymousChannel: '',
+                      });
+                      await reconnectTwitch();
+                    },
+                  },
+                ]
+              : []),
             { type: 'separator' },
             {
               label: t(key('menu.anonymous-help')),
@@ -739,7 +753,9 @@ export const onMenu = async (
           label: t(key('menu.account-section')),
           submenu: [
             {
-              label: t(key('menu.login')),
+              label: config.username
+                ? `${t(key('menu.channel'))}: ${config.username}`
+                : t(key('menu.login')),
               click: async () => {
                 await loginWithTwitch(ctx);
               },
@@ -757,19 +773,23 @@ export const onMenu = async (
                 if (value !== undefined) await apply(ctx, { clientId: value });
               },
             },
-            { type: 'separator' },
-            {
-              label: t(key('menu.disconnect')),
-              click: async () => {
-                await apply(ctx, {
-                  accessToken: '',
-                  refreshToken: '',
-                  tokenExpiresAt: 0,
-                  anonymousMode: false,
-                });
-                await reconnectTwitch();
-              },
-            },
+            ...(config.username
+              ? [
+                  { type: 'separator' as const },
+                  {
+                    label: t(key('menu.disconnect')),
+                    click: async () => {
+                      await apply(ctx, {
+                        accessToken: '',
+                        refreshToken: '',
+                        tokenExpiresAt: 0,
+                        username: '',
+                      });
+                      await reconnectTwitch();
+                    },
+                  },
+                ]
+              : []),
             { type: 'separator' },
             {
               label: t(key('menu.twitch-help')),
@@ -785,7 +805,9 @@ export const onMenu = async (
           enabled: !config.anonymousMode,
           submenu: [
             {
-              label: t(key('menu.bot-login')),
+              label: config.botUsername
+                ? `${t(key('menu.bot-account'))}: ${config.botUsername}`
+                : t(key('menu.bot-login')),
               click: async () => {
                 await loginWithBot(ctx);
               },
