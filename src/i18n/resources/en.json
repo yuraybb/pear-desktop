@@ -967,6 +967,7 @@
         "anonymous-follower": "Follower-only commands are unavailable in anonymous mode.",
         "blocked-artist": "@{{user}} the streamer blocked this artist ({{entry}}).",
         "blocked-track": "@{{user}} the streamer blocked this track ({{entry}}).",
+        "busy": "The request queue is busy right now, please try again in a moment.",
         "cooldown": "@{{user}} wait {{seconds}}s before requesting again.",
         "duplicate": "@{{user}} that song is already in the queue.",
         "help-clear-queue": "{{prefix}}{{command}} — clear requested songs",
@@ -1143,6 +1144,7 @@
           "label": "Name or title. Matching is case-insensitive and whole-word."
         },
         "channel": {
+          "invalid": "Enter a channel name: 1-25 letters, digits or underscores.",
           "label": "Twitch channel login",
           "title": "Twitch channel"
         },

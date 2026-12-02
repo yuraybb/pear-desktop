@@ -1,4 +1,4 @@
-import { decryptSecret, encryptSecret } from '../secrets';
+import { decryptSecretWithRefresh, encryptSecret } from '../secrets';
 import {
   asArray,
   asJsonObject,
@@ -93,6 +93,8 @@ const parseScopes = (value: unknown): string[] => {
     .filter(Boolean);
 };
 
+const TWITCH_TIMEOUT_MS = 10_000;
+
 export const validateToken = async (
   token: string,
 ): Promise<TwitchIdentity | null> => {
@@ -103,6 +105,7 @@ export const validateToken = async (
       headers: {
         Authorization: `OAuth ${token}`,
       },
+      signal: AbortSignal.timeout(TWITCH_TIMEOUT_MS),
     });
 
     if (!response.ok) return null;
@@ -142,6 +145,7 @@ export const requestDeviceCode = async (
       'Content-Type': 'application/x-www-form-urlencoded',
     },
     body,
+    signal: AbortSignal.timeout(TWITCH_TIMEOUT_MS),
   });
 
   if (!response.ok) {
@@ -192,6 +196,7 @@ export const pollDeviceToken = async (
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body,
+      signal: AbortSignal.timeout(TWITCH_TIMEOUT_MS),
     });
 
     const data = asJsonObject(await readJson(response));
@@ -242,6 +247,7 @@ export const refreshAccessToken = async (
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body,
+      signal: AbortSignal.timeout(TWITCH_TIMEOUT_MS),
     });
 
     if (!response.ok) return null;
@@ -320,7 +326,26 @@ export class TwitchApi {
   async getAccessToken(forceRefresh = false): Promise<string | null> {
     const config = this.getConfig();
     const stored = this.storedTokens();
-    const token = await decryptSecret(stored.accessToken);
+
+    const access = await decryptSecretWithRefresh(stored.accessToken);
+    const refresh = await decryptSecretWithRefresh(stored.refreshToken);
+    const token = access.value;
+
+    // The OS key can rotate; store the value encrypted with the new key.
+    const reencrypted: Partial<TwitchSongRequestsConfig> = {};
+    if (access.reencrypted) {
+      if (this.account === 'bot')
+        reencrypted.botAccessToken = access.reencrypted;
+      else reencrypted.accessToken = access.reencrypted;
+    }
+    if (refresh.reencrypted) {
+      if (this.account === 'bot') {
+        reencrypted.botRefreshToken = refresh.reencrypted;
+      } else {
+        reencrypted.refreshToken = refresh.reencrypted;
+      }
+    }
+    if (Object.keys(reencrypted).length > 0) await this.saveConfig(reencrypted);
 
     if (!token) return null;
 
@@ -339,7 +364,7 @@ export class TwitchApi {
       }
     }
 
-    const refreshToken = await decryptSecret(stored.refreshToken);
+    const refreshToken = refresh.value;
     if (!refreshToken || !config.clientId) return null;
 
     const refreshed = await refreshAccessToken(config.clientId, refreshToken);
@@ -382,17 +407,29 @@ export class TwitchApi {
     };
   }
 
+  private async resolveBroadcasterId(login: string): Promise<string | null> {
+    const channel = login.trim().toLowerCase();
+    if (!channel) return null;
+
+    if (this.broadcasterIds.has(channel)) {
+      return this.broadcasterIds.get(channel) ?? null;
+    }
+
+    // The map is a small cache, not a history of every channel seen.
+    if (this.broadcasterIds.size >= 50) this.broadcasterIds.clear();
+
+    const user = await this.getUserByLogin(channel);
+    const id = user?.id ?? null;
+    this.broadcasterIds.set(channel, id);
+
+    return id;
+  }
+
   async isFollower(userId: string): Promise<boolean> {
     const channel = this.getConfig().channel.trim().toLowerCase();
     if (!channel || !userId) return false;
 
-    let broadcasterId = this.broadcasterIds.get(channel);
-    if (broadcasterId === undefined) {
-      const user = await this.getUserByLogin(channel);
-      broadcasterId = user?.id ?? null;
-      this.broadcasterIds.set(channel, broadcasterId);
-    }
-
+    const broadcasterId = await this.resolveBroadcasterId(channel);
     if (!broadcasterId) return false;
 
     const data = asJsonObject(
@@ -480,14 +517,14 @@ export class TwitchApi {
       );
     }
 
-    const broadcaster = await this.getUserByLogin(channelLogin);
-    if (!broadcaster) {
+    const broadcasterId = await this.resolveBroadcasterId(channelLogin);
+    if (!broadcasterId) {
       throw new Error(`Twitch channel not found: ${channelLogin}`);
     }
 
     await this.helix(
       `/moderation/chat?broadcaster_id=${encodeURIComponent(
-        broadcaster.id,
+        broadcasterId,
       )}&moderator_id=${encodeURIComponent(
         identity.userId,
       )}&message_id=${encodeURIComponent(messageId)}`,
@@ -509,6 +546,7 @@ export class TwitchApi {
       return await fetch(`${TWITCH_API}${path}`, {
         ...init,
         headers,
+        signal: init.signal ?? AbortSignal.timeout(TWITCH_TIMEOUT_MS),
       });
     };
 

@@ -1,5 +1,7 @@
 import { safeStorage } from 'electron';
 
+import { log } from './utils';
+
 const ENCRYPTED_PREFIX = 'safe:';
 
 /**
@@ -23,12 +25,20 @@ export const encryptSecret = async (value: string): Promise<string> => {
   return value;
 };
 
-export const decryptSecret = async (value: string): Promise<string> => {
-  if (!value) return '';
+export interface DecryptedSecret {
+  value: string;
+  /** New encrypted value when the OS key was rotated. */
+  reencrypted?: string;
+}
+
+export const decryptSecretWithRefresh = async (
+  value: string,
+): Promise<DecryptedSecret> => {
+  if (!value) return { value: '' };
 
   if (!value.startsWith(ENCRYPTED_PREFIX)) {
     // Backwards compatibility with manually pasted tokens.
-    return value;
+    return { value };
   }
 
   try {
@@ -39,10 +49,19 @@ export const decryptSecret = async (value: string): Promise<string> => {
     // Electron can ask for a re-encrypt when the OS key has rotated.
     if (decrypted.shouldReEncrypt) {
       decrypted = await safeStorage.decryptStringAsync(buffer);
+
+      const reencrypted = await encryptSecret(decrypted.result);
+      if (reencrypted.startsWith(ENCRYPTED_PREFIX)) {
+        return { value: decrypted.result, reencrypted };
+      }
     }
 
-    return decrypted.result;
-  } catch {
-    return '';
+    return { value: decrypted.result };
+  } catch (error) {
+    log('Failed to decrypt a stored secret:', error);
+    return { value: '' };
   }
 };
+
+export const decryptSecret = async (value: string): Promise<string> =>
+  (await decryptSecretWithRefresh(value)).value;

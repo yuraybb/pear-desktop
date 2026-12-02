@@ -20,7 +20,12 @@ import {
   REQUIRED_SCOPES,
   validateToken,
 } from './twitch/api';
-import { errorMessage, parseCommandRoles, secondsToMs } from './utils';
+import {
+  errorMessage,
+  normaliseChannel,
+  parseCommandRoles,
+  secondsToMs,
+} from './utils';
 
 import type {
   CommandAccess,
@@ -545,14 +550,22 @@ const loginWithTwitch = async (ctx: MenuContext<Config>): Promise<void> => {
     const tokens = await pollDeviceToken(clientId, device, REQUIRED_SCOPES);
     const identity = await validateToken(tokens.accessToken);
 
+    if (!identity) {
+      dialog.showErrorBox(
+        t(key('login.error-title')),
+        t(key('token.error-message')),
+      );
+      return;
+    }
+
     await ctx.setConfig({
       clientId,
       anonymousMode: false,
       accessToken: await encryptSecret(tokens.accessToken),
       refreshToken: await encryptSecret(tokens.refreshToken ?? ''),
       tokenExpiresAt: Date.now() + secondsToMs(tokens.expiresIn),
-      username: identity?.login ?? current.username.trim(),
-      channel: current.channel.trim() || identity?.login || '',
+      username: identity.login,
+      channel: current.channel.trim() || identity.login,
     });
 
     await ctx.refresh();
@@ -562,7 +575,7 @@ const loginWithTwitch = async (ctx: MenuContext<Config>): Promise<void> => {
       type: 'info',
       title: t(key('login.success-title')),
       message: t(key('login.success-message'), {
-        login: identity?.login ?? 'Twitch',
+        login: identity.login,
       }),
       buttons: [t(key('status.close'))],
       defaultId: 0,
@@ -650,9 +663,18 @@ const setAnonymousChannel = async (ctx: MenuContext<Config>): Promise<void> => {
 
   if (value === undefined) return;
 
-  const channel = value.replace(/^#/, '').toLowerCase();
+  const raw = value.replace(/^#/, '').trim();
+  const channel = normaliseChannel(raw);
 
   if (!channel) {
+    if (raw) {
+      dialog.showErrorBox(
+        t(key('prompt.channel.title')),
+        t(key('prompt.channel.invalid')),
+      );
+      return;
+    }
+
     await apply(ctx, { anonymousMode: false, anonymousChannel: '' });
     return;
   }

@@ -63,6 +63,18 @@ export const asNumber = (value: unknown): number | undefined =>
 
 export const secondsToMs = (seconds: number): number => seconds * 1000;
 
+/**
+ * Twitch logins are 1-25 characters: letters, digits and underscores. Anything
+ * else is rejected instead of being pasted into an IRC command.
+ */
+export const normaliseChannel = (value: unknown): string => {
+  if (typeof value !== 'string') return '';
+
+  const channel = value.trim().replace(/^#/, '').toLowerCase();
+
+  return /^[a-z0-9_]{1,25}$/.test(channel) ? channel : '';
+};
+
 export const randomInt = (minimum: number, maximum: number): number => {
   const span = maximum - minimum;
   const offset = Math.random() * span;

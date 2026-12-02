@@ -137,6 +137,8 @@ export class TwitchIrcClient {
   disconnect(): void {
     this.stopped = true;
     this.clearTimers();
+    this.sendQueue.length = 0;
+    this.lastSentAt = 0;
 
     if (this.ws) {
       this.ws.close();
@@ -163,6 +165,10 @@ export class TwitchIrcClient {
 
     const text = truncateChat(message);
     if (!text) return false;
+
+    // Messages queued while the socket is closed would be flushed after a
+    // reconnect, long after the command they answer.
+    if (!this.isConnected()) return false;
 
     const parentId = (replyToId ?? '').replace(/[^A-Za-z0-9-]/g, '');
     this.sendQueue.push({ text, replyToId: parentId || undefined });
@@ -338,6 +344,11 @@ export class TwitchIrcClient {
   }
 
   private handlePrivMsg(parsed: ParsedLine): void {
+    // Commands from any other channel (a multi-channel JOIN or a spoofed line)
+    // must never be executed as if they came from the configured channel.
+    const target = (parsed.params[0] ?? '').toLowerCase();
+    if (target !== `#${this.options.channel.toLowerCase()}`) return;
+
     const userLogin = prefixNick(parsed.prefix).toLowerCase();
     const displayName = parsed.tags.get('display-name') || userLogin;
     const badges = splitBadges(parsed.tags.get('badges'));

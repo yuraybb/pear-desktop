@@ -22,6 +22,16 @@ export interface ChannelPointRedemption {
 }
 
 const EVENTSUB_URL = 'wss://eventsub.wss.twitch.tv/ws';
+const EVENTSUB_HOST = 'eventsub.wss.twitch.tv';
+
+const isTrustedReconnectUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'wss:' && url.hostname === EVENTSUB_HOST;
+  } catch {
+    return false;
+  }
+};
 
 export class TwitchEventSubClient {
   private ws: WebSocket | null = null;
@@ -43,7 +53,7 @@ export class TwitchEventSubClient {
     ) => void,
   ) {}
 
-  async connect(): Promise<void> {
+  async connect(broadcasterUserId: string): Promise<void> {
     this.stopped = false;
 
     const identity = await this.api.validate();
@@ -57,7 +67,7 @@ export class TwitchEventSubClient {
       );
     }
 
-    this.broadcasterUserId = identity.userId;
+    this.broadcasterUserId = broadcasterUserId;
     this.open(EVENTSUB_URL);
   }
 
@@ -190,6 +200,16 @@ export class TwitchEventSubClient {
         const session = asJsonObject(payload?.session);
         const reconnectUrl = asString(session?.reconnect_url);
         if (!reconnectUrl) return;
+
+        // Never open a URL supplied by the server without checking it.
+        if (!isTrustedReconnectUrl(reconnectUrl)) {
+          this.onStatus(
+            'error',
+            'EventSub returned an untrusted reconnect URL',
+          );
+          this.ws?.close();
+          return;
+        }
 
         this.reconnectUrl = reconnectUrl;
         this.ws?.close();
