@@ -1038,7 +1038,7 @@
         "anonymous-enable": "Enable anonymous mode",
         "anonymous-message": "Read chat without a Twitch account?",
         "anonymous-title": "Anonymous mode",
-        "bot-detail": "An optional second Twitch account that sends chat replies and now-playing announcements instead of the streamer account.\n\nIt only writes: chat is still read by the streamer account. If the bot is a moderator of the channel, it can also delete messages with links.\n\nChannel points, follower checks and playback control always use the streamer account.",
+        "bot-detail": "Chat bot is a separate Twitch account that sends replies and now-playing announcements instead of you. Sign in with it — and that's it.\n\nChat is still read by your main account. If the bot is a channel moderator, it can also delete messages with links.",
         "bot-help-message": "Send chat replies from a separate account?",
         "bot-title": "Chat bot",
         "bot-success-message": "The bot will answer in chat as {{login}}.",
