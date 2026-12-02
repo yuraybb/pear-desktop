@@ -1073,7 +1073,7 @@
         "bot-account": "Chat bot",
         "bot-help": "About the chat bot…",
         "bot-login": "Sign in with bot account…",
-        "bot-logout": "Remove bot account",
+        "bot-logout": "Disconnect",
         "channel": "Channel",
         "channel-points": "Channel points",
         "channel-points-cancel": "Refund failed redemptions",

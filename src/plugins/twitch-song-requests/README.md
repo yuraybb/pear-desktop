@@ -175,7 +175,7 @@ Twitch…** або **Twitch connection → Anonymous mode → Enter nickname…*
 
 Боту потрібні лише scopes `chat:read` і `chat:edit`. Якщо бот не підключений або
 його токен недійсний, плагін відповідає з акаунта стрімера. Прибрати бота:
-**Twitch connection → Chat bot → Remove bot account**. Довідка: **Chat bot →
+**Twitch connection → Chat bot → Disconnect**. Довідка: **Chat bot →
 About the chat bot…**.
 
 Підключення бота не замінює основний акаунт: чат читається й бали каналу
