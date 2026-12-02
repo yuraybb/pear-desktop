@@ -784,6 +784,7 @@ export const onMenu = async (
                         refreshToken: '',
                         tokenExpiresAt: 0,
                         username: '',
+                        channel: '',
                       });
                       await reconnectTwitch();
                     },

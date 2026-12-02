@@ -370,6 +370,11 @@ const connect = async (): Promise<void> => {
   const token = api ? await api.getAccessToken() : null;
   const identity = token && api ? await api.validate() : null;
 
+  if (!config.anonymousMode && !identity) {
+    log('Twitch account is not connected');
+    return;
+  }
+
   if (token && !identity) {
     warn('Twitch token is invalid or expired; chat will be read-only');
   }
