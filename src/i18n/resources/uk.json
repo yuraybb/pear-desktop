@@ -1024,7 +1024,7 @@
         },
         "twitch-help": {
           "close": "Закрити",
-          "detail": "Плагіну потрібен власний Client ID застосунку Twitch.\n\n1. У консолі розробника Twitch зареєструйте новий застосунок.\n2. OAuth Redirect URL: http://localhost.\n3. Client Type: Public.\n4. Скопіюйте Client ID і вкажіть його в Підключення Twitch → Підключити акаунт → Вказати Client ID….\n5. Увійдіть під акаунтом стрімера для відповідей у чаті, видалення посилань і балів каналу. Без акаунта використовуйте Підключення Twitch → Анонімний режим → Канал….",
+          "detail": "Плагіну потрібен власний Client ID застосунку Twitch.\n\n1. У консолі розробника Twitch зареєструйте новий застосунок.\n2. OAuth Redirect URL: http://localhost.\n3. Category: Chat Bot.\n4. Client Type: Public.\n5. Скопіюйте Client ID і вкажіть його в Підключення Twitch → Підключити акаунт → Вказати Client ID….\n6. Натисніть «Увійти через Twitch».",
           "message": "Плагіну потрібен власний застосунок Twitch.",
           "open": "Відкрити консоль Twitch",
           "title": "Налаштування Twitch"

@@ -61,11 +61,12 @@
 
 1. Відкрийте <https://dev.twitch.tv/console/apps> і натисніть **Register Your
    Application**.
-2. **OAuth Redirect URL** — `http://localhost` (обов'язкове поле, яке плагін не
-   використовує).
-3. **Client Type** — `Public`.
-4. Скопіюйте **Client ID** і вкажіть його в **Twitch connection → Connect
+2. **OAuth Redirect URL** — `http://localhost`.
+3. **Category** — `Chat Bot`.
+4. **Client Type** — `Public`.
+5. Скопіюйте **Client ID** і вкажіть його в **Twitch connection → Connect
    account → Set Client ID…**.
+6. Натисніть **Sign in with Twitch**.
 
 Ця ж інструкція доступна в застосунку: **Twitch connection → Connect account →
 How to set up Twitch…** (кнопка відкриває консоль розробника).
