@@ -688,6 +688,17 @@ const showAnonymousHelp = async (ctx: MenuContext<Config>): Promise<void> => {
   });
 };
 
+const showBotHelp = async (ctx: MenuContext<Config>): Promise<void> => {
+  await dialog.showMessageBox(ctx.window, {
+    type: 'info',
+    title: t(key('login.bot-title')),
+    message: t(key('login.bot-help-message')),
+    detail: wrapDialogText(t(key('login.bot-detail'))),
+    buttons: [t(key('status.close'))],
+    defaultId: 0,
+  });
+};
+
 export const onMenu = async (
   ctx: MenuContext<Config>,
 ): Promise<MenuTemplate> => {
@@ -795,6 +806,13 @@ export const onMenu = async (
                   },
                 ]
               : []),
+            { type: 'separator' },
+            {
+              label: t(key('menu.bot-help')),
+              click: async () => {
+                await showBotHelp(ctx);
+              },
+            },
           ],
         },
       ],
