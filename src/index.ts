@@ -19,6 +19,7 @@ import {
   ipcMain,
   protocol,
   type BrowserWindowConstructorOptions,
+  type IpcMainInvokeEvent,
 } from 'electron';
 import electronDebug from 'electron-debug';
 import is from 'electron-is';
@@ -30,6 +31,7 @@ import { languageResources } from 'virtual:i18n';
 import { allPlugins, mainPlugins } from 'virtual:plugins';
 
 import * as config from '@/config';
+import { redactPluginConfig } from '@/config/redact';
 import { APPLICATION_NAME, loadI18n, setLanguage, t } from '@/i18n';
 import {
   forceLoadMainPlugin,
@@ -191,20 +193,47 @@ ipcMain.handle('peard:get-main-plugin-names', async () =>
   Object.keys(await mainPlugins()),
 );
 
+/**
+ * Plugin config IPC is reachable from page scripts, so only the top frame of
+ * the app window may use it. Sub-frames (ads, embeds) are rejected.
+ */
+const isTrustedConfigSender = (event: IpcMainInvokeEvent): boolean => {
+  const frame = event.senderFrame;
+  if (!frame || frame.parent !== null) return false;
+
+  return (
+    frame.url === '' ||
+    frame.url === 'about:blank' ||
+    frame.url.startsWith('https://') ||
+    frame.url.startsWith('http://')
+  );
+};
+
 const initHook = async (win: BrowserWindow) => {
   const allPluginStubs = await allPlugins();
 
-  ipcMain.handle(
-    'peard:get-config',
-    (_, id: string) =>
+  ipcMain.handle('peard:get-config', (event, id: string) => {
+    const stub = allPluginStubs[id];
+    if (!stub || !isTrustedConfigSender(event)) return null;
+
+    return redactPluginConfig(
+      id,
       deepmerge(
-        allPluginStubs[id].config ?? { enabled: false },
+        stub.config ?? { enabled: false },
         config.get(`plugins.${id}`) ?? {},
-      ) as PluginConfig,
-  );
-  ipcMain.handle('peard:set-config', (_, name: string, obj: object) =>
-    config.setPartial(`plugins.${name}`, obj, allPluginStubs[name].config),
-  );
+      ),
+    ) as PluginConfig;
+  });
+  ipcMain.handle('peard:set-config', (event, name: string, obj: object) => {
+    const stub = allPluginStubs[name];
+    if (!stub || !isTrustedConfigSender(event)) return;
+
+    config.setPartial(
+      `plugins.${name}`,
+      redactPluginConfig(name, obj),
+      stub.config,
+    );
+  });
 
   config.watch((newValue, oldValue) => {
     const newPluginConfigList = (newValue?.plugins ?? {}) as Record<
@@ -401,12 +430,16 @@ async function createMainWindow() {
 
     const scaledX = windowX;
     const scaledY = windowY;
+    const halfScaledWidth = scaledWidth / 2;
+    const halfScaledHeight = scaledHeight / 2;
+    const scaledCenterX = scaledX + halfScaledWidth;
+    const scaledCenterY = scaledY + halfScaledHeight;
 
     if (
-      scaledX + (scaledWidth / 2) < display.bounds.x - 8 || // Left
-      scaledX + (scaledWidth / 2) > display.bounds.x + display.bounds.width || // Right
+      scaledCenterX < display.bounds.x - 8 || // Left
+      scaledCenterX > display.bounds.x + display.bounds.width || // Right
       scaledY < display.bounds.y - 8 || // Top
-      scaledY + (scaledHeight / 2) > display.bounds.y + display.bounds.height // Bottom
+      scaledCenterY > display.bounds.y + display.bounds.height // Bottom
     ) {
       // Window is offscreen
       if (is.dev()) {

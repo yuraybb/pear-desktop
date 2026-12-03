@@ -9,6 +9,7 @@ import is from 'electron-is';
 import { loadI18n, setLanguage } from '@/i18n';
 
 import * as config from './config';
+import { redactPluginConfig } from './config/redact';
 import {
   forceLoadPreloadPlugin,
   forceUnloadPreloadPlugin,
@@ -50,7 +51,30 @@ ipcRenderer.on('plugin:enable', async (_, id: string) => {
   await forceLoadPreloadPlugin(id);
 });
 
-contextBridge.exposeInMainWorld('mainConfig', config);
+// Only app options and plugin switches are exposed to the page. Secrets and
+// connection settings stay in the main process.
+contextBridge.exposeInMainWorld('mainConfig', {
+  get: (key: string) =>
+    key === 'options' || key.startsWith('options.')
+      ? config.get(key as Parameters<typeof config.get>[0])
+      : undefined,
+  plugins: {
+    getPlugins: () =>
+      Object.fromEntries(
+        Object.entries(config.plugins.getPlugins()).map(([id, value]) => [
+          id,
+          redactPluginConfig(id, value),
+        ]),
+      ),
+    isEnabled: (plugin: string) => config.plugins.isEnabled(plugin),
+    setOptions: (plugin: string, options: object, exclude?: string[]) =>
+      config.plugins.setOptions(
+        plugin,
+        redactPluginConfig(plugin, options),
+        exclude,
+      ),
+  },
+});
 contextBridge.exposeInMainWorld('electronIs', is);
 contextBridge.exposeInMainWorld('ipcRenderer', {
   on: (
