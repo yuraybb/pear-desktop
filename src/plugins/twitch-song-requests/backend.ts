@@ -467,6 +467,12 @@ const connect = async (): Promise<void> => {
     );
   }
 
+  if (identity && identity.login.toLowerCase() !== channel) {
+    log(
+      `Signed in as ${identity.login}, but channel #${channel} belongs to someone else`,
+    );
+  }
+
   const ircClient = new TwitchIrcClient({
     channel,
     username: identity?.login,
@@ -559,7 +565,16 @@ const connect = async (): Promise<void> => {
         if (generation !== connectGeneration) return;
 
         if (broadcaster) {
-          eventSubChannelId = broadcaster.id;
+          // Redemption scopes only cover the broadcaster's own channel, so a
+          // subscription for another channel would be rejected by Twitch.
+          if (broadcaster.id === identity.userId) {
+            eventSubChannelId = broadcaster.id;
+          } else {
+            eventSubError = true;
+            warn(
+              'Channel points are available only on the signed-in account own channel',
+            );
+          }
         } else {
           eventSubError = true;
           warn(`Twitch channel not found: ${channel}`);
