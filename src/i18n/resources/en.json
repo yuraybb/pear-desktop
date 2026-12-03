@@ -1051,6 +1051,8 @@
         "code-message": "Enter this code on Twitch: {{code}}",
         "error-title": "Twitch login failed",
         "open-page": "Open Twitch page",
+        "storage-message": "This system does not provide encrypted storage for tokens, so signing in is disabled to avoid saving them as plain text. Install a keyring (gnome-keyring or kwallet) and try again.",
+        "storage-title": "Secure storage unavailable",
         "success-message": "Connected as {{login}}.",
         "success-title": "Twitch connected",
         "title": "Sign in with Twitch"

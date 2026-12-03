@@ -1,4 +1,8 @@
-import { decryptSecretWithRefresh, encryptSecret } from '../secrets';
+import {
+  decryptSecretWithRefresh,
+  encryptSecret,
+  SecureStorageUnavailableError,
+} from '../secrets';
 import {
   asArray,
   asJsonObject,
@@ -372,7 +376,13 @@ export class TwitchApi {
 
     this.identity = await validateToken(refreshed.accessToken);
 
-    await this.saveConfig(await this.tokenPatch(refreshed, refreshToken));
+    try {
+      await this.saveConfig(await this.tokenPatch(refreshed, refreshToken));
+    } catch (error) {
+      // Without secure storage the refreshed token is used for this session
+      // only; it must never be written as plain text.
+      if (!(error instanceof SecureStorageUnavailableError)) throw error;
+    }
 
     return refreshed.accessToken;
   }

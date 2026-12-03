@@ -4,25 +4,37 @@ import { log } from './utils';
 
 const ENCRYPTED_PREFIX = 'safe:';
 
+/** Thrown when the OS cannot encrypt secrets, so nothing is stored as text. */
+export class SecureStorageUnavailableError extends Error {
+  constructor() {
+    super('OS secure storage is not available');
+    this.name = 'SecureStorageUnavailableError';
+  }
+}
+
+export const isSecureStorageAvailable = async (): Promise<boolean> => {
+  try {
+    return await safeStorage.isAsyncEncryptionAvailable();
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Encrypts a secret for storing it inside the plugin config. The config is
  * exposed to the renderer process, so access/refresh tokens should never be
- * written there as plain text.
+ * written there as plain text. Throws instead of falling back to plain text
+ * when the OS has no secure storage (for example Linux without a keyring).
  */
 export const encryptSecret = async (value: string): Promise<string> => {
   if (!value) return '';
 
-  try {
-    if (await safeStorage.isAsyncEncryptionAvailable()) {
-      const encrypted = await safeStorage.encryptStringAsync(value);
-      return `${ENCRYPTED_PREFIX}${encrypted.toString('base64')}`;
-    }
-  } catch {
-    // Fall back to plain text below. This can happen on Linux when no
-    // keyring is available.
+  if (!(await isSecureStorageAvailable())) {
+    throw new SecureStorageUnavailableError();
   }
 
-  return value;
+  const encrypted = await safeStorage.encryptStringAsync(value);
+  return `${ENCRYPTED_PREFIX}${encrypted.toString('base64')}`;
 };
 
 export interface DecryptedSecret {
@@ -37,7 +49,7 @@ export const decryptSecretWithRefresh = async (
   if (!value) return { value: '' };
 
   if (!value.startsWith(ENCRYPTED_PREFIX)) {
-    // Backwards compatibility with manually pasted tokens.
+    // Plain text from older builds, removed by the startup migration.
     return { value };
   }
 
@@ -50,9 +62,13 @@ export const decryptSecretWithRefresh = async (
     if (decrypted.shouldReEncrypt) {
       decrypted = await safeStorage.decryptStringAsync(buffer);
 
-      const reencrypted = await encryptSecret(decrypted.result);
-      if (reencrypted.startsWith(ENCRYPTED_PREFIX)) {
-        return { value: decrypted.result, reencrypted };
+      try {
+        const reencrypted = await encryptSecret(decrypted.result);
+        if (reencrypted.startsWith(ENCRYPTED_PREFIX)) {
+          return { value: decrypted.result, reencrypted };
+        }
+      } catch {
+        // Keep using the old value; it is re-encrypted on the next login.
       }
     }
 

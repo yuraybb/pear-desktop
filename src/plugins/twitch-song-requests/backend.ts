@@ -9,6 +9,7 @@ import {
   parseSearchResults,
   type ResolvedSong,
 } from './search';
+import { encryptSecret } from './secrets';
 import {
   fetchSpotifyTrack,
   resolveSpotifyTrackId,
@@ -1845,11 +1846,53 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   }
 };
 
+const SECRET_FIELDS = [
+  'accessToken',
+  'refreshToken',
+  'botAccessToken',
+  'botRefreshToken',
+  'spotifyClientSecret',
+] as const;
+
+/**
+ * Rewrites secrets stored as plain text by older builds. When the OS has no
+ * secure storage the values are removed, so a token can never stay readable
+ * on disk.
+ */
+const migratePlaintextSecrets = async (): Promise<void> => {
+  const patch: Partial<Config> = {};
+  let removed = false;
+
+  for (const field of SECRET_FIELDS) {
+    const value = config[field];
+    if (!value || value.startsWith('safe:')) continue;
+
+    try {
+      patch[field] = await encryptSecret(value);
+    } catch {
+      patch[field] = '';
+      removed = true;
+    }
+  }
+
+  if (Object.keys(patch).length === 0) return;
+
+  await context?.setConfig(patch);
+  config = { ...config, ...patch };
+
+  if (removed) {
+    warn(
+      'Secure storage is unavailable; plain text Twitch tokens were removed',
+    );
+  }
+};
+
 export const start = async (ctx: BackendContext<Config>): Promise<void> => {
   context = ctx;
   config = await ctx.getConfig();
   started = true;
 
+  await migratePlaintextSecrets();
   await migrateCommandRoles(ctx);
 
   ipcMain.on('peard:video-src-changed', onVideoSrcChanged);

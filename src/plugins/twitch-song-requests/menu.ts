@@ -12,7 +12,7 @@ import {
   parseBlocklist,
   parseImportedList,
 } from './blocklist';
-import { encryptSecret } from './secrets';
+import { encryptSecret, SecureStorageUnavailableError } from './secrets';
 import {
   BOT_SCOPES,
   pollDeviceToken,
@@ -96,6 +96,18 @@ const askNumber = async (
   if (!Number.isFinite(parsed)) return undefined;
 
   return Math.min(maximum, Math.max(minimum, Math.round(parsed)));
+};
+
+const reportError = (title: string, error: unknown): void => {
+  if (error instanceof SecureStorageUnavailableError) {
+    dialog.showErrorBox(
+      t(key('login.storage-title')),
+      t(key('login.storage-message')),
+    );
+    return;
+  }
+
+  dialog.showErrorBox(t(key(title)), errorMessage(error));
 };
 
 const apply = async (
@@ -581,7 +593,7 @@ const loginWithTwitch = async (ctx: MenuContext<Config>): Promise<void> => {
       defaultId: 0,
     });
   } catch (error) {
-    dialog.showErrorBox(t(key('login.error-title')), errorMessage(error));
+    reportError('login.error-title', error);
   }
 };
 
@@ -648,7 +660,7 @@ const loginWithBot = async (ctx: MenuContext<Config>): Promise<void> => {
       defaultId: 0,
     });
   } catch (error) {
-    dialog.showErrorBox(t(key('login.error-title')), errorMessage(error));
+    reportError('login.error-title', error);
   }
 };
 
@@ -1154,9 +1166,13 @@ export const onMenu = async (
             );
 
             if (value) {
-              await apply(ctx, {
-                spotifyClientSecret: await encryptSecret(value.trim()),
-              });
+              try {
+                await apply(ctx, {
+                  spotifyClientSecret: await encryptSecret(value.trim()),
+                });
+              } catch (error) {
+                reportError('dialog.error-title', error);
+              }
             }
           },
         },

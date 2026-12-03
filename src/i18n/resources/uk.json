@@ -1048,6 +1048,8 @@
         "code-message": "Введіть цей код на Twitch: {{code}}",
         "error-title": "Не вдалося увійти через Twitch",
         "open-page": "Відкрити сторінку Twitch",
+        "storage-message": "Система не надає шифрованого сховища для токенів, тому вхід вимкнено, щоб не зберігати їх відкритим текстом. Встановіть keyring (gnome-keyring або kwallet) і спробуйте знову.",
+        "storage-title": "Захищене сховище недоступне",
         "success-message": "Підключено як {{login}}.",
         "success-title": "Twitch підключено",
         "title": "Вхід через Twitch"
