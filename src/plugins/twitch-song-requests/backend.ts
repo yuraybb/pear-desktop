@@ -1731,6 +1731,9 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   if (requestNames.has(command)) {
     if (!(await allow(message, config.commands.request))) return;
 
+    // A bare request without song text carries nothing to answer.
+    if (!argument) return;
+
     const result = await withRequestSlot(() =>
       addSongRequest(message.userLogin, message.displayName, argument, 'chat'),
     );
