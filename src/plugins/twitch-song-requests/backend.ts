@@ -96,12 +96,19 @@ interface PendingPlayabilityCheck {
   timer: ReturnType<typeof setTimeout>;
 }
 
-interface AddRequestResult {
-  ok: boolean;
+interface RequestFailure {
+  ok: false;
   message: string;
-  song?: ResolvedSong;
-  position?: number;
 }
+
+interface RequestSuccess {
+  ok: true;
+  message: string;
+  song: ResolvedSong;
+  position: number;
+}
+
+type AddRequestResult = RequestFailure | RequestSuccess;
 
 interface RequestJob extends QueuedRequestJob {
   userLogin: string;
@@ -1101,41 +1108,33 @@ const skipCurrent = (): void => {
   context?.ipc.send('peard:next-video');
 };
 
-const addSongRequest = async (
-  userLogin: string,
-  displayName: string,
-  query: string,
-  source: RequestSource,
-  priority = false,
-): Promise<AddRequestResult> => {
-  const cleanQuery = query.trim();
+interface RequestAttempt {
+  userLogin: string;
+  displayName: string;
+  source: RequestSource;
+  priority: boolean;
+}
 
-  if (cleanQuery.length > 200) {
-    return {
-      ok: false,
-      message: t(key('chat.request-too-long'), { user: displayName }),
-    };
-  }
+const requestFailed = (message: string): RequestFailure => ({
+  ok: false,
+  message,
+});
 
-  const queue = await getQueueSnapshot();
-  if (!queue) {
-    return {
-      ok: false,
-      message: t(key('chat.player-not-ready'), { user: displayName }),
-    };
-  }
-
-  pruneRequests(queue);
+/**
+ * Rejects the request before any search runs: a busy priority slot, a full
+ * queue, the per-viewer quota or the viewer cooldown.
+ */
+const checkRequestLimits = (attempt: RequestAttempt): RequestFailure | null => {
+  const { userLogin, displayName, priority } = attempt;
 
   if (priority && priorityRequest) {
-    return {
-      ok: false,
-      message: t(key('chat.priority-busy'), {
+    return requestFailed(
+      t(key('chat.priority-busy'), {
         user: displayName,
         title: priorityRequest.title,
         requester: priorityRequest.user,
       }),
-    };
+    );
   }
 
   if (
@@ -1143,13 +1142,12 @@ const addSongRequest = async (
     config.maxQueueSize > 0 &&
     requests.length >= config.maxQueueSize
   ) {
-    return {
-      ok: false,
-      message: t(key('chat.queue-full'), {
+    return requestFailed(
+      t(key('chat.queue-full'), {
         user: displayName,
         max: config.maxQueueSize,
       }),
-    };
+    );
   }
 
   const activeForUser = requests.filter(
@@ -1161,70 +1159,76 @@ const addSongRequest = async (
     config.maxRequestsPerUser > 0 &&
     activeForUser.length >= config.maxRequestsPerUser
   ) {
-    return {
-      ok: false,
-      message: t(key('chat.max-per-user'), {
+    return requestFailed(
+      t(key('chat.max-per-user'), {
         user: displayName,
         max: config.maxRequestsPerUser,
       }),
-    };
+    );
   }
 
-  if (source === 'chat') {
+  if (attempt.source === 'chat') {
     const cooldownMs = Math.max(0, config.userCooldownSeconds) * 1000;
     const lastRequest = lastRequestAt.get(userLogin) ?? 0;
     const remaining = cooldownMs - (Date.now() - lastRequest);
 
     if (cooldownMs > 0 && remaining > 0) {
-      return {
-        ok: false,
-        message: t(key('chat.cooldown'), {
+      return requestFailed(
+        t(key('chat.cooldown'), {
           user: displayName,
           seconds: Math.ceil(remaining / 1000),
         }),
-      };
+      );
     }
   }
 
+  return null;
+};
+
+const resolveRequestSong = async (
+  query: string,
+  displayName: string,
+): Promise<{ song: ResolvedSong } | RequestFailure> => {
   let song: ResolvedSong | undefined;
+
   try {
-    song = await resolveRequest(cleanQuery);
+    song = await resolveRequest(query);
   } catch (error) {
     warn('Song search failed:', errorMessage(error));
 
     if (error instanceof SpotifyTrackNotFoundError) {
-      return {
-        ok: false,
-        message: t(key('chat.spotify-not-found'), { user: displayName }),
-      };
+      return requestFailed(
+        t(key('chat.spotify-not-found'), { user: displayName }),
+      );
     }
 
-    return {
-      ok: false,
-      message: t(key('chat.song-not-found'), { user: displayName }),
-    };
+    return requestFailed(t(key('chat.song-not-found'), { user: displayName }));
   }
 
   if (!song) {
-    return {
-      ok: false,
-      message: t(key('chat.song-not-found'), { user: displayName }),
-    };
+    return requestFailed(t(key('chat.song-not-found'), { user: displayName }));
   }
 
+  return { song };
+};
+
+/** Blocklists, duplicates and duration all reject a song without touching the player. */
+const checkSongAllowed = (
+  song: ResolvedSong,
+  displayName: string,
+): RequestFailure | null => {
   const blockedArtist = findBlockedEntry(
     song.author,
     parseBlocklist(config.blockedArtists),
   );
 
   if (blockedArtist) {
-    return {
-      ok: false,
-      message: t(key('chat.blocked-artist'), {
+    return requestFailed(
+      t(key('chat.blocked-artist'), {
         user: displayName,
         entry: blockedArtist,
       }),
-    };
+    );
   }
 
   const blockedTrack = findBlockedEntry(
@@ -1233,13 +1237,12 @@ const addSongRequest = async (
   );
 
   if (blockedTrack) {
-    return {
-      ok: false,
-      message: t(key('chat.blocked-track'), {
+    return requestFailed(
+      t(key('chat.blocked-track'), {
         user: displayName,
         entry: blockedTrack,
       }),
-    };
+    );
   }
 
   if (
@@ -1247,10 +1250,7 @@ const addSongRequest = async (
     (requests.some((request) => request.videoId === song.videoId) ||
       currentSong?.videoId === song.videoId)
   ) {
-    return {
-      ok: false,
-      message: t(key('chat.duplicate'), { user: displayName }),
-    };
+    return requestFailed(t(key('chat.duplicate'), { user: displayName }));
   }
 
   if (
@@ -1258,35 +1258,47 @@ const addSongRequest = async (
     song.durationSeconds !== undefined &&
     song.durationSeconds > config.maxSongDurationMinutes * 60
   ) {
-    return {
-      ok: false,
-      message: t(key('chat.song-too-long'), {
+    return requestFailed(
+      t(key('chat.song-too-long'), {
         user: displayName,
         minutes: config.maxSongDurationMinutes,
       }),
-    };
+    );
   }
 
-  if (!(await checkPlayable(song.videoId))) {
-    return {
-      ok: false,
-      message: t(key('chat.song-unavailable'), {
-        user: displayName,
-        title: song.title,
-      }),
-    };
-  }
+  return null;
+};
+
+const checkSongAvailable = async (
+  song: ResolvedSong,
+  displayName: string,
+): Promise<RequestFailure | null> => {
+  if (await checkPlayable(song.videoId)) return null;
+
+  return requestFailed(
+    t(key('chat.song-unavailable'), {
+      user: displayName,
+      title: song.title,
+    }),
+  );
+};
+
+/** Adds the song to the player queue and records it as a pending request. */
+const commitRequest = async (
+  song: ResolvedSong,
+  attempt: RequestAttempt,
+  queue: QueueEntry[],
+): Promise<AddRequestResult> => {
+  const { userLogin, displayName, source, priority } = attempt;
 
   if (!config.allowDuplicates) {
     await removePlayerQueueCopies(song.videoId);
   }
 
   const added = await addToQueue(song.videoId, queue, priority);
+
   if (!added) {
-    return {
-      ok: false,
-      message: t(key('chat.add-failed'), { user: displayName }),
-    };
+    return requestFailed(t(key('chat.add-failed'), { user: displayName }));
   }
 
   if (source === 'chat') {
@@ -1329,6 +1341,55 @@ const addSongRequest = async (
     song,
     position,
   };
+};
+
+const addSongRequest = async (
+  userLogin: string,
+  displayName: string,
+  query: string,
+  source: RequestSource,
+  priority = false,
+): Promise<AddRequestResult> => {
+  const cleanQuery = query.trim();
+
+  if (cleanQuery.length > 200) {
+    return requestFailed(
+      t(key('chat.request-too-long'), { user: displayName }),
+    );
+  }
+
+  const queue = await getQueueSnapshot();
+
+  if (!queue) {
+    return requestFailed(
+      t(key('chat.player-not-ready'), { user: displayName }),
+    );
+  }
+
+  pruneRequests(queue);
+
+  const attempt: RequestAttempt = {
+    userLogin,
+    displayName,
+    source,
+    priority,
+  };
+
+  const limit = checkRequestLimits(attempt);
+  if (limit) return limit;
+
+  const resolved = await resolveRequestSong(cleanQuery, displayName);
+  if ('message' in resolved) return resolved;
+
+  const { song } = resolved;
+
+  const blocked = checkSongAllowed(song, displayName);
+  if (blocked) return blocked;
+
+  const unavailable = await checkSongAvailable(song, displayName);
+  if (unavailable) return unavailable;
+
+  return commitRequest(song, attempt, queue);
 };
 
 const buildQueueMessage = async (): Promise<string> => {
