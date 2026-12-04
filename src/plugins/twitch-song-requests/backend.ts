@@ -1034,8 +1034,8 @@ const resolveRole = async (
 };
 
 /**
- * Disabled commands are ignored silently; commands the viewer may not use get
- * a reply so the chat does not look broken.
+ * Disabled commands and viewers without the required role are ignored silently:
+ * answering every denied attempt would flood chat and eat Twitch rate limits.
  */
 const allow = async (
   message: ChatMessage,
@@ -1052,15 +1052,8 @@ const allow = async (
     message,
     !config.anonymousMode && roles.includes('follower'),
   );
-  if (roles.includes(role)) return true;
 
-  if (config.anonymousMode && roles.includes('follower')) {
-    reply(message, t(key('chat.anonymous-follower')));
-    return false;
-  }
-
-  reply(message, t(key('chat.no-permission')));
-  return false;
+  return roles.includes(role);
 };
 
 const skipCurrent = (): void => {

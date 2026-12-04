@@ -964,7 +964,6 @@
       "chat": {
         "add-failed": "@{{user}} I couldn't add that song to the queue.",
         "added": "@{{user}} added \"{{title}}\"{{author}} to the queue (position {{position}}).",
-        "anonymous-follower": "Follower-only commands are unavailable in anonymous mode.",
         "blocked-artist": "@{{user}} the streamer blocked this artist ({{entry}}).",
         "blocked-track": "@{{user}} the streamer blocked this track ({{entry}}).",
         "busy": "The request queue is busy right now, please try again in a moment.",
@@ -983,7 +982,6 @@
         "help-volume": "{{prefix}}{{command}} <0-100> — set volume",
         "max-per-user": "@{{user}} you already have the maximum number of songs in the queue ({{max}}).",
         "mods-only-skip": "Vote skip is disabled. Use {{command}} to skip the current song.",
-        "no-permission": "You don't have permission to use this command.",
         "nothing-playing": "Nothing is playing right now.",
         "now-playing": "▶ {{title}}",
         "now-playing-announce": "▶ Now playing: {{title}}",
