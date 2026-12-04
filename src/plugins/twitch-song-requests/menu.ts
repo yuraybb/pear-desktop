@@ -18,6 +18,8 @@ import {
   pollDeviceToken,
   requestDeviceCode,
   REQUIRED_SCOPES,
+  type TwitchIdentity,
+  type TwitchTokens,
   validateToken,
 } from './twitch/api';
 import {
@@ -523,27 +525,40 @@ const showSpotifyHelp = async (ctx: MenuContext<Config>): Promise<void> => {
   }
 };
 
-const loginWithTwitch = async (ctx: MenuContext<Config>): Promise<void> => {
-  let current = await ctx.getConfig();
-  let clientId = current.clientId.trim();
+const resolveClientId = async (
+  ctx: MenuContext<Config>,
+  current: Config,
+): Promise<string> => {
+  const existing = current.clientId.trim();
+  if (existing) return existing;
 
-  if (!clientId) {
-    clientId =
-      (await askText(
-        ctx,
-        t(key('login.client-id-title')),
-        t(key('login.client-id-label')),
-        '',
-      )) ?? '';
+  const value =
+    (await askText(
+      ctx,
+      t(key('login.client-id-title')),
+      t(key('login.client-id-label')),
+      '',
+    )) ?? '';
 
-    if (!clientId) return;
+  if (!value) return '';
 
-    await apply(ctx, { clientId });
-    current = await ctx.getConfig();
-  }
+  await apply(ctx, { clientId: value });
 
+  return value;
+};
+
+interface DeviceLogin {
+  identity: TwitchIdentity;
+  tokens: TwitchTokens;
+}
+
+const openDeviceLogin = async (
+  ctx: MenuContext<Config>,
+  clientId: string,
+  scopes: readonly string[],
+): Promise<DeviceLogin | null> => {
   try {
-    const device = await requestDeviceCode(clientId, REQUIRED_SCOPES);
+    const device = await requestDeviceCode(clientId, scopes);
 
     const result = await dialog.showMessageBox(ctx.window, {
       type: 'info',
@@ -556,11 +571,11 @@ const loginWithTwitch = async (ctx: MenuContext<Config>): Promise<void> => {
       noLink: true,
     });
 
-    if (result.response !== 0) return;
+    if (result.response !== 0) return null;
 
     await shell.openExternal(device.verificationUri);
 
-    const tokens = await pollDeviceToken(clientId, device, REQUIRED_SCOPES);
+    const tokens = await pollDeviceToken(clientId, device, scopes);
     const identity = await validateToken(tokens.accessToken);
 
     if (!identity) {
@@ -568,101 +583,89 @@ const loginWithTwitch = async (ctx: MenuContext<Config>): Promise<void> => {
         t(key('login.error-title')),
         t(key('token.error-message')),
       );
-      return;
+      return null;
     }
 
+    return { identity, tokens };
+  } catch (error) {
+    reportError('login.error-title', error);
+    return null;
+  }
+};
+
+const showLoginSuccess = async (
+  ctx: MenuContext<Config>,
+  title: string,
+  message: string,
+): Promise<void> => {
+  await dialog.showMessageBox(ctx.window, {
+    type: 'info',
+    title,
+    message,
+    buttons: [t(key('status.close'))],
+    defaultId: 0,
+  });
+};
+
+const loginWithTwitch = async (ctx: MenuContext<Config>): Promise<void> => {
+  const current = await ctx.getConfig();
+  const clientId = await resolveClientId(ctx, current);
+  if (!clientId) return;
+
+  const session = await openDeviceLogin(ctx, clientId, REQUIRED_SCOPES);
+  if (!session) return;
+
+  try {
     await ctx.setConfig({
       clientId,
       anonymousMode: false,
-      accessToken: await encryptSecret(tokens.accessToken),
-      refreshToken: await encryptSecret(tokens.refreshToken ?? ''),
-      tokenExpiresAt: Date.now() + secondsToMs(tokens.expiresIn),
-      username: identity.login,
-      channel: current.channel.trim() || identity.login,
+      accessToken: await encryptSecret(session.tokens.accessToken),
+      refreshToken: await encryptSecret(session.tokens.refreshToken ?? ''),
+      tokenExpiresAt: Date.now() + secondsToMs(session.tokens.expiresIn),
+      username: session.identity.login,
+      channel: current.channel.trim() || session.identity.login,
     });
-
     await ctx.refresh();
     await reconnectTwitch();
-
-    await dialog.showMessageBox(ctx.window, {
-      type: 'info',
-      title: t(key('login.success-title')),
-      message: t(key('login.success-message'), {
-        login: identity.login,
-      }),
-      buttons: [t(key('status.close'))],
-      defaultId: 0,
-    });
   } catch (error) {
     reportError('login.error-title', error);
+    return;
   }
+
+  await showLoginSuccess(
+    ctx,
+    t(key('login.success-title')),
+    t(key('login.success-message'), { login: session.identity.login }),
+  );
 };
 
 const loginWithBot = async (ctx: MenuContext<Config>): Promise<void> => {
   const current = await ctx.getConfig();
-  let clientId = current.clientId.trim();
+  const clientId = await resolveClientId(ctx, current);
+  if (!clientId) return;
 
-  if (!clientId) {
-    clientId =
-      (await askText(
-        ctx,
-        t(key('login.client-id-title')),
-        t(key('login.client-id-label')),
-        '',
-      )) ?? '';
-
-    if (!clientId) return;
-
-    await apply(ctx, { clientId });
-  }
+  const session = await openDeviceLogin(ctx, clientId, BOT_SCOPES);
+  if (!session) return;
 
   try {
-    const device = await requestDeviceCode(clientId, BOT_SCOPES);
-
-    const result = await dialog.showMessageBox(ctx.window, {
-      type: 'info',
-      title: t(key('login.title')),
-      message: t(key('login.code-message'), { code: device.userCode }),
-      detail: t(key('login.code-detail'), { url: device.verificationUri }),
-      buttons: [t(key('login.open-page')), t(key('login.cancel'))],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
+    await ctx.setConfig({
+      botUsername: session.identity.login,
+      botAccessToken: await encryptSecret(session.tokens.accessToken),
+      botRefreshToken: await encryptSecret(session.tokens.refreshToken ?? ''),
+      botTokenExpiresAt: Date.now() + secondsToMs(session.tokens.expiresIn),
     });
-
-    if (result.response !== 0) return;
-
-    await shell.openExternal(device.verificationUri);
-
-    const tokens = await pollDeviceToken(clientId, device, BOT_SCOPES);
-    const identity = await validateToken(tokens.accessToken);
-
-    if (!identity) {
-      dialog.showErrorBox(
-        t(key('login.error-title')),
-        t(key('token.error-message')),
-      );
-      return;
-    }
-
-    await apply(ctx, {
-      botUsername: identity.login,
-      botAccessToken: await encryptSecret(tokens.accessToken),
-      botRefreshToken: await encryptSecret(tokens.refreshToken ?? ''),
-      botTokenExpiresAt: Date.now() + secondsToMs(tokens.expiresIn),
-    });
+    await ctx.refresh();
     await reconnectTwitch();
-
-    await dialog.showMessageBox(ctx.window, {
-      type: 'info',
-      title: t(key('login.bot-success-title')),
-      message: t(key('login.bot-success-message'), { login: identity.login }),
-      buttons: [t(key('status.close'))],
-      defaultId: 0,
-    });
   } catch (error) {
     reportError('login.error-title', error);
+    return;
   }
+
+  await showLoginSuccess(
+    ctx,
+    t(key('login.bot-success-title')),
+    t(key('login.bot-success-message'), { login: session.identity.login }),
+  );
 };
 
 const setAnonymousChannel = async (ctx: MenuContext<Config>): Promise<void> => {
@@ -734,6 +737,509 @@ const showBotHelp = async (ctx: MenuContext<Config>): Promise<void> => {
   });
 };
 
+type BooleanField =
+  | 'allowDuplicates'
+  | 'announceInChat'
+  | 'announceNowPlaying'
+  | 'channelPointsCancelOnFailure'
+  | 'channelPointsEnabled'
+  | 'channelPointsFulfill'
+  | 'removeLinks'
+  | 'spotifyEnabled';
+
+const checkboxItem = (
+  ctx: MenuContext<Config>,
+  field: BooleanField,
+  label: string,
+  checked: boolean,
+  enabled = true,
+): MenuItemConstructorOptions => ({
+  label,
+  type: 'checkbox',
+  checked,
+  enabled,
+  click: async (item) => {
+    const patch: Partial<Omit<Config, 'enabled'>> = {};
+    patch[field] = item.checked;
+
+    await apply(ctx, patch);
+  },
+});
+
+type LimitField =
+  | 'maxQueueSize'
+  | 'maxRequestsPerUser'
+  | 'maxSongDurationMinutes'
+  | 'userCooldownSeconds';
+
+const limitItem = (
+  ctx: MenuContext<Config>,
+  config: Config,
+  field: LimitField,
+  prompt: string,
+  label: string,
+  maximum: number,
+): MenuItemConstructorOptions => ({
+  label,
+  click: async () => {
+    const value = await askNumber(
+      ctx,
+      t(key(`prompt.${prompt}.title`)),
+      t(key(`prompt.${prompt}.label`)),
+      config[field],
+      0,
+      maximum,
+    );
+
+    if (value === undefined) return;
+
+    const patch: Partial<Omit<Config, 'enabled'>> = {};
+    patch[field] = value;
+
+    await apply(ctx, patch);
+  },
+});
+
+const anonymousSection = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => {
+  const items: MenuItemConstructorOptions[] = [
+    {
+      label: config.anonymousChannel
+        ? `${t(key('menu.channel'))}: ${config.anonymousChannel}`
+        : t(key('menu.enter-channel')),
+      click: async () => {
+        await setAnonymousChannel(ctx);
+      },
+    },
+    ...(config.anonymousMode
+      ? [
+          {
+            label: t(key('menu.disconnect')),
+            click: async () => {
+              await apply(ctx, { anonymousMode: false, anonymousChannel: '' });
+              await reconnectTwitch();
+            },
+          },
+        ]
+      : []),
+    { type: 'separator' },
+    {
+      label: t(key('menu.anonymous-help')),
+      click: async () => {
+        await showAnonymousHelp(ctx);
+      },
+    },
+  ];
+
+  return { label: t(key('menu.anonymous-section')), submenu: items };
+};
+
+const accountSection = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => {
+  const items: MenuItemConstructorOptions[] = [
+    {
+      label: config.username
+        ? `${t(key('menu.channel'))}: ${config.username}`
+        : t(key('menu.login')),
+      click: async () => {
+        await loginWithTwitch(ctx);
+      },
+    },
+    {
+      label: t(key('menu.client-id')),
+      click: async () => {
+        const value = await askText(
+          ctx,
+          t(key('prompt.client-id.title')),
+          t(key('prompt.client-id.label')),
+          config.clientId,
+        );
+
+        if (value !== undefined) await apply(ctx, { clientId: value });
+      },
+    },
+    ...(config.username
+      ? [
+          { type: 'separator' as const },
+          {
+            label: t(key('menu.disconnect')),
+            click: async () => {
+              await apply(ctx, {
+                accessToken: '',
+                refreshToken: '',
+                tokenExpiresAt: 0,
+                username: '',
+                channel: '',
+              });
+              await reconnectTwitch();
+            },
+          },
+        ]
+      : []),
+    { type: 'separator' },
+    {
+      label: t(key('menu.twitch-help')),
+      click: async () => {
+        await showTwitchHelp(ctx);
+      },
+    },
+  ];
+
+  return { label: t(key('menu.account-section')), submenu: items };
+};
+
+const botSection = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => {
+  const items: MenuItemConstructorOptions[] = [
+    {
+      label: config.botUsername
+        ? `${t(key('menu.bot-account'))}: ${config.botUsername}`
+        : t(key('menu.bot-login')),
+      click: async () => {
+        await loginWithBot(ctx);
+      },
+    },
+    ...(config.botUsername
+      ? [
+          {
+            label: t(key('menu.bot-logout')),
+            click: async () => {
+              await apply(ctx, {
+                botUsername: '',
+                botAccessToken: '',
+                botRefreshToken: '',
+                botTokenExpiresAt: 0,
+              });
+              await reconnectTwitch();
+            },
+          },
+        ]
+      : []),
+    { type: 'separator' },
+    {
+      label: t(key('menu.bot-help')),
+      click: async () => {
+        await showBotHelp(ctx);
+      },
+    },
+  ];
+
+  return {
+    label: t(key('menu.bot-section')),
+    enabled: !config.anonymousMode,
+    submenu: items,
+  };
+};
+
+const connectionMenu = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => ({
+  label: t(key('menu.account')),
+  submenu: [
+    anonymousSection(ctx, config),
+    { type: 'separator' },
+    accountSection(ctx, config),
+    { type: 'separator' },
+    botSection(ctx, config),
+  ],
+});
+
+const commandsMenu = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => {
+  const items: MenuItemConstructorOptions[] = [
+    {
+      label: t(key('menu.prefix')),
+      click: async () => {
+        const value = await askText(
+          ctx,
+          t(key('prompt.prefix.title')),
+          t(key('prompt.prefix.label')),
+          config.commandPrefix,
+        );
+
+        if (value !== undefined) await apply(ctx, { commandPrefix: value });
+      },
+    },
+    { type: 'separator' },
+    commandMenu(ctx, config, 'request', t(key('menu.command-request')), {
+      names: { field: 'requestCommand', prompt: 'request' },
+    }),
+    commandMenu(ctx, config, 'priority', t(key('menu.command-priority')), {
+      names: { field: 'priorityCommand', prompt: 'priority' },
+    }),
+    commandMenu(ctx, config, 'queue', t(key('menu.command-queue')), {
+      names: { field: 'queueCommand', prompt: 'queue' },
+    }),
+    commandMenu(ctx, config, 'skip', t(key('menu.command-skip')), {
+      names: { field: 'skipCommand', prompt: 'skip' },
+      extra: [
+        {
+          label: t(key('menu.skip-threshold')),
+          click: async () => {
+            const value = await askNumber(
+              ctx,
+              t(key('prompt.skip-threshold.title')),
+              t(key('prompt.skip-threshold.label')),
+              config.skipVoteThreshold,
+              0,
+              100,
+            );
+
+            if (value !== undefined) {
+              await apply(ctx, { skipVoteThreshold: value });
+            }
+          },
+        },
+      ],
+    }),
+    commandMenu(ctx, config, 'next', t(key('menu.command-next')), {
+      names: { field: 'nextCommand', prompt: 'next' },
+    }),
+    commandMenu(ctx, config, 'remove', t(key('menu.command-remove')), {
+      names: { field: 'removeCommand', prompt: 'remove' },
+    }),
+    commandMenu(ctx, config, 'nowPlaying', t(key('menu.command-now-playing')), {
+      names: { field: 'nowPlayingCommand', prompt: 'now-playing' },
+    }),
+    commandMenu(ctx, config, 'help', t(key('menu.command-help')), {
+      names: { field: 'helpCommand', prompt: 'help' },
+    }),
+    commandMenu(ctx, config, 'play', t(key('menu.command-play')), {
+      names: { field: 'playCommand', prompt: 'play' },
+    }),
+    commandMenu(ctx, config, 'pause', t(key('menu.command-pause')), {
+      names: { field: 'pauseCommand', prompt: 'pause' },
+    }),
+    commandMenu(ctx, config, 'volume', t(key('menu.command-volume')), {
+      names: { field: 'volumeCommand', prompt: 'volume' },
+    }),
+    commandMenu(ctx, config, 'clearQueue', t(key('menu.command-clear-queue')), {
+      names: { field: 'clearQueueCommand', prompt: 'clear-queue' },
+    }),
+  ];
+
+  return { label: t(key('menu.commands')), submenu: items };
+};
+
+const limitsMenu = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => ({
+  label: t(key('menu.limits')),
+  submenu: [
+    limitItem(
+      ctx,
+      config,
+      'userCooldownSeconds',
+      'cooldown',
+      t(key('menu.cooldown')),
+      3600,
+    ),
+    limitItem(
+      ctx,
+      config,
+      'maxQueueSize',
+      'max-queue',
+      t(key('menu.max-queue')),
+      500,
+    ),
+    limitItem(
+      ctx,
+      config,
+      'maxRequestsPerUser',
+      'max-per-user',
+      t(key('menu.max-per-user')),
+      100,
+    ),
+    limitItem(
+      ctx,
+      config,
+      'maxSongDurationMinutes',
+      'max-duration',
+      t(key('menu.max-duration')),
+      240,
+    ),
+  ],
+});
+
+const behaviorMenu = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => ({
+  label: t(key('menu.behavior')),
+  submenu: [
+    checkboxItem(
+      ctx,
+      'announceInChat',
+      t(key('menu.announce')),
+      config.announceInChat,
+    ),
+    checkboxItem(
+      ctx,
+      'announceNowPlaying',
+      t(key('menu.announce-now-playing')),
+      config.announceNowPlaying,
+    ),
+    checkboxItem(
+      ctx,
+      'allowDuplicates',
+      t(key('menu.allow-duplicates')),
+      config.allowDuplicates,
+    ),
+    { type: 'separator' },
+    checkboxItem(
+      ctx,
+      'removeLinks',
+      t(key('menu.remove-links')),
+      config.removeLinks,
+      !config.anonymousMode,
+    ),
+  ],
+});
+
+const blocklistSection = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => ({
+  label: t(key('menu.blocklist')),
+  submenu: [
+    blocklistMenu(ctx, config, 'blockedArtists'),
+    blocklistMenu(ctx, config, 'blockedTracks'),
+  ],
+});
+
+const channelPointsMenu = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => ({
+  label: t(key('menu.channel-points')),
+  enabled: !config.anonymousMode,
+  submenu: [
+    checkboxItem(
+      ctx,
+      'channelPointsEnabled',
+      t(key('menu.channel-points-enable')),
+      config.channelPointsEnabled,
+    ),
+    {
+      label: t(key('menu.channel-points-reward')),
+      click: async () => {
+        const value = await askText(
+          ctx,
+          t(key('prompt.reward.title')),
+          t(key('prompt.reward.label')),
+          config.channelPointsRewardTitle,
+        );
+
+        if (value !== undefined) {
+          await apply(ctx, { channelPointsRewardTitle: value });
+        }
+      },
+    },
+    checkboxItem(
+      ctx,
+      'channelPointsFulfill',
+      t(key('menu.channel-points-fulfill')),
+      config.channelPointsFulfill,
+    ),
+    checkboxItem(
+      ctx,
+      'channelPointsCancelOnFailure',
+      t(key('menu.channel-points-cancel')),
+      config.channelPointsCancelOnFailure,
+    ),
+  ],
+});
+
+const spotifyMenu = (
+  ctx: MenuContext<Config>,
+  config: Config,
+): MenuItemConstructorOptions => ({
+  label: t(key('menu.spotify')),
+  submenu: [
+    checkboxItem(
+      ctx,
+      'spotifyEnabled',
+      t(key('menu.spotify-enable')),
+      config.spotifyEnabled,
+    ),
+    { type: 'separator' },
+    {
+      label: t(key('menu.spotify-help')),
+      click: async () => {
+        await showSpotifyHelp(ctx);
+      },
+    },
+    { type: 'separator' },
+    {
+      label: t(key('menu.spotify-client-id')),
+      click: async () => {
+        const value = await askText(
+          ctx,
+          t(key('prompt.spotify-client-id.title')),
+          t(key('prompt.spotify-client-id.label')),
+          config.spotifyClientId,
+        );
+
+        if (value !== undefined) {
+          await apply(ctx, { spotifyClientId: value.trim() });
+        }
+      },
+    },
+    {
+      label: t(key('menu.spotify-client-secret')),
+      click: async () => {
+        const value = await askText(
+          ctx,
+          t(key('prompt.spotify-client-secret.title')),
+          t(key('prompt.spotify-client-secret.label')),
+          '',
+          { type: 'password' },
+        );
+
+        if (!value) return;
+
+        try {
+          await apply(ctx, {
+            spotifyClientSecret: await encryptSecret(value.trim()),
+          });
+        } catch (error) {
+          reportError('dialog.error-title', error);
+        }
+      },
+    },
+    {
+      label: t(key('menu.spotify-clear')),
+      click: async () => {
+        await apply(ctx, { spotifyClientId: '', spotifyClientSecret: '' });
+      },
+    },
+    { type: 'separator' },
+    {
+      label: t(key('menu.open-spotify-apps')),
+      click: () => {
+        shell
+          .openExternal('https://developer.spotify.com/dashboard')
+          .catch((error: unknown) => {
+            dialog.showErrorBox(
+              t(key('dialog.error-title')),
+              errorMessage(error),
+            );
+          });
+      },
+    },
+  ],
+});
+
 export const onMenu = async (
   ctx: MenuContext<Config>,
 ): Promise<MenuTemplate> => {
@@ -746,459 +1252,13 @@ export const onMenu = async (
         await showStatus(ctx);
       },
     },
-    {
-      label: t(key('menu.account')),
-      submenu: [
-        {
-          label: t(key('menu.anonymous-section')),
-          submenu: [
-            {
-              label: config.anonymousChannel
-                ? `${t(key('menu.channel'))}: ${config.anonymousChannel}`
-                : t(key('menu.enter-channel')),
-              click: async () => {
-                await setAnonymousChannel(ctx);
-              },
-            },
-            ...(config.anonymousMode
-              ? [
-                  {
-                    label: t(key('menu.disconnect')),
-                    click: async () => {
-                      await apply(ctx, {
-                        anonymousMode: false,
-                        anonymousChannel: '',
-                      });
-                      await reconnectTwitch();
-                    },
-                  },
-                ]
-              : []),
-            { type: 'separator' },
-            {
-              label: t(key('menu.anonymous-help')),
-              click: async () => {
-                await showAnonymousHelp(ctx);
-              },
-            },
-          ],
-        },
-        { type: 'separator' },
-        {
-          label: t(key('menu.account-section')),
-          submenu: [
-            {
-              label: config.username
-                ? `${t(key('menu.channel'))}: ${config.username}`
-                : t(key('menu.login')),
-              click: async () => {
-                await loginWithTwitch(ctx);
-              },
-            },
-            {
-              label: t(key('menu.client-id')),
-              click: async () => {
-                const value = await askText(
-                  ctx,
-                  t(key('prompt.client-id.title')),
-                  t(key('prompt.client-id.label')),
-                  config.clientId,
-                );
-
-                if (value !== undefined) await apply(ctx, { clientId: value });
-              },
-            },
-            ...(config.username
-              ? [
-                  { type: 'separator' as const },
-                  {
-                    label: t(key('menu.disconnect')),
-                    click: async () => {
-                      await apply(ctx, {
-                        accessToken: '',
-                        refreshToken: '',
-                        tokenExpiresAt: 0,
-                        username: '',
-                        channel: '',
-                      });
-                      await reconnectTwitch();
-                    },
-                  },
-                ]
-              : []),
-            { type: 'separator' },
-            {
-              label: t(key('menu.twitch-help')),
-              click: async () => {
-                await showTwitchHelp(ctx);
-              },
-            },
-          ],
-        },
-        { type: 'separator' },
-        {
-          label: t(key('menu.bot-section')),
-          enabled: !config.anonymousMode,
-          submenu: [
-            {
-              label: config.botUsername
-                ? `${t(key('menu.bot-account'))}: ${config.botUsername}`
-                : t(key('menu.bot-login')),
-              click: async () => {
-                await loginWithBot(ctx);
-              },
-            },
-            ...(config.botUsername
-              ? [
-                  {
-                    label: t(key('menu.bot-logout')),
-                    click: async () => {
-                      await apply(ctx, {
-                        botUsername: '',
-                        botAccessToken: '',
-                        botRefreshToken: '',
-                        botTokenExpiresAt: 0,
-                      });
-                      await reconnectTwitch();
-                    },
-                  },
-                ]
-              : []),
-            { type: 'separator' },
-            {
-              label: t(key('menu.bot-help')),
-              click: async () => {
-                await showBotHelp(ctx);
-              },
-            },
-          ],
-        },
-      ],
-    },
-    {
-      label: t(key('menu.commands')),
-      submenu: [
-        {
-          label: t(key('menu.prefix')),
-          click: async () => {
-            const value = await askText(
-              ctx,
-              t(key('prompt.prefix.title')),
-              t(key('prompt.prefix.label')),
-              config.commandPrefix,
-            );
-
-            if (value !== undefined) await apply(ctx, { commandPrefix: value });
-          },
-        },
-        { type: 'separator' },
-        commandMenu(ctx, config, 'request', t(key('menu.command-request')), {
-          names: { field: 'requestCommand', prompt: 'request' },
-        }),
-        commandMenu(ctx, config, 'priority', t(key('menu.command-priority')), {
-          names: { field: 'priorityCommand', prompt: 'priority' },
-        }),
-        commandMenu(ctx, config, 'queue', t(key('menu.command-queue')), {
-          names: { field: 'queueCommand', prompt: 'queue' },
-        }),
-        commandMenu(ctx, config, 'skip', t(key('menu.command-skip')), {
-          names: { field: 'skipCommand', prompt: 'skip' },
-          extra: [
-            {
-              label: t(key('menu.skip-threshold')),
-              click: async () => {
-                const value = await askNumber(
-                  ctx,
-                  t(key('prompt.skip-threshold.title')),
-                  t(key('prompt.skip-threshold.label')),
-                  config.skipVoteThreshold,
-                  0,
-                  100,
-                );
-
-                if (value !== undefined) {
-                  await apply(ctx, { skipVoteThreshold: value });
-                }
-              },
-            },
-          ],
-        }),
-        commandMenu(ctx, config, 'next', t(key('menu.command-next')), {
-          names: { field: 'nextCommand', prompt: 'next' },
-        }),
-        commandMenu(ctx, config, 'remove', t(key('menu.command-remove')), {
-          names: { field: 'removeCommand', prompt: 'remove' },
-        }),
-        commandMenu(
-          ctx,
-          config,
-          'nowPlaying',
-          t(key('menu.command-now-playing')),
-          { names: { field: 'nowPlayingCommand', prompt: 'now-playing' } },
-        ),
-        commandMenu(ctx, config, 'help', t(key('menu.command-help')), {
-          names: { field: 'helpCommand', prompt: 'help' },
-        }),
-        commandMenu(ctx, config, 'play', t(key('menu.command-play')), {
-          names: { field: 'playCommand', prompt: 'play' },
-        }),
-        commandMenu(ctx, config, 'pause', t(key('menu.command-pause')), {
-          names: { field: 'pauseCommand', prompt: 'pause' },
-        }),
-        commandMenu(ctx, config, 'volume', t(key('menu.command-volume')), {
-          names: { field: 'volumeCommand', prompt: 'volume' },
-        }),
-        commandMenu(
-          ctx,
-          config,
-          'clearQueue',
-          t(key('menu.command-clear-queue')),
-          { names: { field: 'clearQueueCommand', prompt: 'clear-queue' } },
-        ),
-      ],
-    },
-    {
-      label: t(key('menu.limits')),
-      submenu: [
-        {
-          label: t(key('menu.cooldown')),
-          click: async () => {
-            const value = await askNumber(
-              ctx,
-              t(key('prompt.cooldown.title')),
-              t(key('prompt.cooldown.label')),
-              config.userCooldownSeconds,
-              0,
-              3600,
-            );
-
-            if (value !== undefined) {
-              await apply(ctx, { userCooldownSeconds: value });
-            }
-          },
-        },
-        {
-          label: t(key('menu.max-queue')),
-          click: async () => {
-            const value = await askNumber(
-              ctx,
-              t(key('prompt.max-queue.title')),
-              t(key('prompt.max-queue.label')),
-              config.maxQueueSize,
-              0,
-              500,
-            );
-
-            if (value !== undefined) await apply(ctx, { maxQueueSize: value });
-          },
-        },
-        {
-          label: t(key('menu.max-per-user')),
-          click: async () => {
-            const value = await askNumber(
-              ctx,
-              t(key('prompt.max-per-user.title')),
-              t(key('prompt.max-per-user.label')),
-              config.maxRequestsPerUser,
-              0,
-              100,
-            );
-
-            if (value !== undefined) {
-              await apply(ctx, { maxRequestsPerUser: value });
-            }
-          },
-        },
-        {
-          label: t(key('menu.max-duration')),
-          click: async () => {
-            const value = await askNumber(
-              ctx,
-              t(key('prompt.max-duration.title')),
-              t(key('prompt.max-duration.label')),
-              config.maxSongDurationMinutes,
-              0,
-              240,
-            );
-
-            if (value !== undefined) {
-              await apply(ctx, { maxSongDurationMinutes: value });
-            }
-          },
-        },
-      ],
-    },
-    {
-      label: t(key('menu.behavior')),
-      submenu: [
-        {
-          label: t(key('menu.announce')),
-          type: 'checkbox',
-          checked: config.announceInChat,
-          click: async (item) => {
-            await apply(ctx, { announceInChat: item.checked });
-          },
-        },
-        {
-          label: t(key('menu.announce-now-playing')),
-          type: 'checkbox',
-          checked: config.announceNowPlaying,
-          click: async (item) => {
-            await apply(ctx, { announceNowPlaying: item.checked });
-          },
-        },
-        {
-          label: t(key('menu.allow-duplicates')),
-          type: 'checkbox',
-          checked: config.allowDuplicates,
-          click: async (item) => {
-            await apply(ctx, { allowDuplicates: item.checked });
-          },
-        },
-        { type: 'separator' },
-        {
-          label: t(key('menu.remove-links')),
-          type: 'checkbox',
-          checked: config.removeLinks,
-          enabled: !config.anonymousMode,
-          click: async (item) => {
-            await apply(ctx, { removeLinks: item.checked });
-          },
-        },
-      ],
-    },
-    {
-      label: t(key('menu.blocklist')),
-      submenu: [
-        blocklistMenu(ctx, config, 'blockedArtists'),
-        blocklistMenu(ctx, config, 'blockedTracks'),
-      ],
-    },
-    {
-      label: t(key('menu.channel-points')),
-      enabled: !config.anonymousMode,
-      submenu: [
-        {
-          label: t(key('menu.channel-points-enable')),
-          type: 'checkbox',
-          checked: config.channelPointsEnabled,
-          click: async (item) => {
-            await apply(ctx, { channelPointsEnabled: item.checked });
-          },
-        },
-        {
-          label: t(key('menu.channel-points-reward')),
-          click: async () => {
-            const value = await askText(
-              ctx,
-              t(key('prompt.reward.title')),
-              t(key('prompt.reward.label')),
-              config.channelPointsRewardTitle,
-            );
-
-            if (value !== undefined) {
-              await apply(ctx, { channelPointsRewardTitle: value });
-            }
-          },
-        },
-        {
-          label: t(key('menu.channel-points-fulfill')),
-          type: 'checkbox',
-          checked: config.channelPointsFulfill,
-          click: async (item) => {
-            await apply(ctx, { channelPointsFulfill: item.checked });
-          },
-        },
-        {
-          label: t(key('menu.channel-points-cancel')),
-          type: 'checkbox',
-          checked: config.channelPointsCancelOnFailure,
-          click: async (item) => {
-            await apply(ctx, {
-              channelPointsCancelOnFailure: item.checked,
-            });
-          },
-        },
-      ],
-    },
-    {
-      label: t(key('menu.spotify')),
-      submenu: [
-        {
-          label: t(key('menu.spotify-enable')),
-          type: 'checkbox',
-          checked: config.spotifyEnabled,
-          click: async (item) => {
-            await apply(ctx, { spotifyEnabled: item.checked });
-          },
-        },
-        { type: 'separator' },
-        {
-          label: t(key('menu.spotify-help')),
-          click: async () => {
-            await showSpotifyHelp(ctx);
-          },
-        },
-        { type: 'separator' },
-        {
-          label: t(key('menu.spotify-client-id')),
-          click: async () => {
-            const value = await askText(
-              ctx,
-              t(key('prompt.spotify-client-id.title')),
-              t(key('prompt.spotify-client-id.label')),
-              config.spotifyClientId,
-            );
-
-            if (value !== undefined) {
-              await apply(ctx, { spotifyClientId: value.trim() });
-            }
-          },
-        },
-        {
-          label: t(key('menu.spotify-client-secret')),
-          click: async () => {
-            const value = await askText(
-              ctx,
-              t(key('prompt.spotify-client-secret.title')),
-              t(key('prompt.spotify-client-secret.label')),
-              '',
-              { type: 'password' },
-            );
-
-            if (value) {
-              try {
-                await apply(ctx, {
-                  spotifyClientSecret: await encryptSecret(value.trim()),
-                });
-              } catch (error) {
-                reportError('dialog.error-title', error);
-              }
-            }
-          },
-        },
-        {
-          label: t(key('menu.spotify-clear')),
-          click: async () => {
-            await apply(ctx, { spotifyClientId: '', spotifyClientSecret: '' });
-          },
-        },
-        { type: 'separator' },
-        {
-          label: t(key('menu.open-spotify-apps')),
-          click: () => {
-            shell
-              .openExternal('https://developer.spotify.com/dashboard')
-              .catch((error: unknown) => {
-                dialog.showErrorBox(
-                  t(key('dialog.error-title')),
-                  errorMessage(error),
-                );
-              });
-          },
-        },
-      ],
-    },
+    connectionMenu(ctx, config),
+    commandsMenu(ctx, config),
+    limitsMenu(ctx, config),
+    behaviorMenu(ctx, config),
+    blocklistSection(ctx, config),
+    channelPointsMenu(ctx, config),
+    spotifyMenu(ctx, config),
     { type: 'separator' },
     {
       label: t(key('menu.reconnect')),
