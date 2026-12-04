@@ -1245,7 +1245,8 @@
         "spotify-disabled": "Вимкнено",
         "spotify-not-configured": "Без облікових даних",
         "title": "Замовлення пісень Twitch",
-        "unavailable": "Недоступно в анонімному режимі"
+        "unavailable": "Недоступно в анонімному режимі",
+        "waiting": "У черзі обробки"
       },
       "token": {
         "error-message": "Twitch відхилив цей токен. Переконайтеся, що він має scopes chat:read, chat:edit, channel:read:redemptions і channel:manage:redemptions.",

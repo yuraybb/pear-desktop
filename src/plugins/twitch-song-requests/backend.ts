@@ -4,6 +4,11 @@ import { t } from '@/i18n';
 
 import { findBlockedEntry, parseBlocklist } from './blocklist';
 import {
+  FairRequestQueue,
+  type EnqueueOutcome,
+  type QueuedRequestJob,
+} from './request-queue';
+import {
   extractVideoId,
   fetchVideoMetadata,
   parseSearchResults,
@@ -98,6 +103,13 @@ interface AddRequestResult {
   position?: number;
 }
 
+interface RequestJob extends QueuedRequestJob {
+  userLogin: string;
+  displayName: string;
+  query: string;
+  source: RequestSource;
+}
+
 export interface ConnectionStatus {
   chat: IrcStatus;
   eventsub: EventSubStatus;
@@ -107,6 +119,7 @@ export interface ConnectionStatus {
   anonymous: boolean;
   channel: string;
   requests: number;
+  waiting: number;
   currentSong: CurrentSong | null;
 }
 
@@ -163,10 +176,6 @@ let requestChain: Promise<void> = Promise.resolve();
 /** Bumped by every `connect()` so a slow, outdated attempt can bail out. */
 let connectGeneration = 0;
 
-/** Requests waiting for a slot; `!sr` is the only command that uses one. */
-const MAX_PENDING_REQUESTS = 10;
-let pendingRequests = 0;
-
 /**
  * Serializes queue mutations so two simultaneous requests cannot both think
  * the queue is empty and start playback at the same time.
@@ -188,23 +197,51 @@ const withRequestLock = async <T>(task: () => T | Promise<T>): Promise<T> => {
   }
 };
 
+/** How many requests may wait at once before chat gets a "busy" reply. */
+const MAX_WAITING_REQUESTS = 100;
+/** How many requests one viewer may keep waiting at once. */
+const MAX_WAITING_PER_USER = 3;
+
 /**
- * `!sr` triggers a YouTube search, a playability check and queue polling, so a
- * raid can pile up hundreds of requests. Other commands stay unlimited.
+ * Requests are handled one by one because every search and playability check
+ * hits the network. The line interleaves viewers, so one spammer cannot make
+ * everybody else wait behind their requests.
  */
-const withRequestSlot = async <T>(
-  task: () => Promise<T>,
-): Promise<T | undefined> => {
-  if (pendingRequests >= MAX_PENDING_REQUESTS) return undefined;
+const songRequestQueue = new FairRequestQueue<RequestJob, AddRequestResult>({
+  maxTotal: MAX_WAITING_REQUESTS,
+  maxPerUser: MAX_WAITING_PER_USER,
+  process: (job) =>
+    withRequestLock(() =>
+      addSongRequest(
+        job.userLogin,
+        job.displayName,
+        job.query,
+        job.source,
+        job.priority,
+      ),
+    ),
+  onError: (error) => {
+    warn('Queued song request failed:', errorMessage(error));
+  },
+});
 
-  pendingRequests += 1;
-
-  try {
-    return await withRequestLock(task);
-  } finally {
-    pendingRequests -= 1;
-  }
-};
+const enqueueRequest = (
+  userLogin: string,
+  displayName: string,
+  query: string,
+  source: RequestSource,
+  options: { key?: string; priority?: boolean } = {},
+): EnqueueOutcome<AddRequestResult> =>
+  songRequestQueue.enqueue({
+    user: userLogin,
+    userLogin,
+    key: options.key ?? query.trim().toLowerCase(),
+    displayName,
+    query,
+    source,
+    priority: options.priority ?? false,
+    bypassUserLimit: source !== 'chat',
+  });
 
 /** Mirrors the request list into the player so the queue can mark songs. */
 const syncRendererRequests = (): void => {
@@ -637,6 +674,9 @@ const connect = async (): Promise<void> => {
 };
 
 const disconnect = (): void => {
+  // Waiting requests belong to the connection that is going away.
+  songRequestQueue.cancelAll();
+
   irc?.disconnect();
   irc = null;
 
@@ -1559,19 +1599,26 @@ const handleRedemption = async (
     return;
   }
 
-  const result = await withRequestSlot(() =>
-    addSongRequest(
-      redemption.userLogin,
-      redemption.userName,
-      query,
-      'channel_points',
-    ),
+  const outcome = enqueueRequest(
+    redemption.userLogin,
+    redemption.userName,
+    query,
+    'channel_points',
+    { key: `redemption:${redemption.id}` },
   );
 
-  if (!result) {
+  if (!outcome.queued) {
     if (config.announceInChat) {
       sayInChat(withMention(redemption.userName, t(key('chat.busy'))));
     }
+    await cancelRedemption(redemption);
+    return;
+  }
+
+  const result = await outcome.done;
+
+  // Dropped by a queue reset, so the viewer gets their points back.
+  if (!result) {
     await cancelRedemption(redemption);
     return;
   }
@@ -1588,7 +1635,10 @@ const handleRedemption = async (
 };
 
 /** Removes only requested songs, leaving the streamer's own queue intact. */
-const clearRequestQueue = async (): Promise<void> =>
+const clearRequestQueue = async (): Promise<void> => {
+  // Waiting jobs must not land in the queue that is being cleared.
+  songRequestQueue.cancelAll();
+
   await withRequestLock(async () => {
     const ids = new Set(requests.map((request) => request.videoId));
     requests = [];
@@ -1609,6 +1659,7 @@ const clearRequestQueue = async (): Promise<void> =>
       context?.ipc.send('peard:remove-from-queue', index);
     }
   });
+};
 
 /** Threaded replies already show the recipient, so drop the leading mention. */
 const stripLeadingMention = (text: string, message: ChatMessage): string => {
@@ -1698,22 +1749,21 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
     // Nothing to request without a song, so the command stays silent.
     if (!argument) return;
 
-    const result = await withRequestSlot(() =>
-      addSongRequest(
-        message.userLogin,
-        message.displayName,
-        argument,
-        'chat',
-        true,
-      ),
+    const outcome = enqueueRequest(
+      message.userLogin,
+      message.displayName,
+      argument,
+      'chat',
+      { priority: true },
     );
 
-    if (!result) {
-      reply(message, t(key('chat.busy')));
+    if (!outcome.queued) {
+      if (outcome.reason === 'full') reply(message, t(key('chat.busy')));
       return;
     }
 
-    reply(message, result.message);
+    const result = await outcome.done;
+    if (result) reply(message, result.message);
     return;
   }
 
@@ -1723,16 +1773,20 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
     // A bare request without song text carries nothing to answer.
     if (!argument) return;
 
-    const result = await withRequestSlot(() =>
-      addSongRequest(message.userLogin, message.displayName, argument, 'chat'),
+    const outcome = enqueueRequest(
+      message.userLogin,
+      message.displayName,
+      argument,
+      'chat',
     );
 
-    if (!result) {
-      reply(message, t(key('chat.busy')));
+    if (!outcome.queued) {
+      if (outcome.reason === 'full') reply(message, t(key('chat.busy')));
       return;
     }
 
-    reply(message, result.message);
+    const result = await outcome.done;
+    if (result) reply(message, result.message);
     return;
   }
 
@@ -1910,7 +1964,6 @@ export const stop = (): void => {
   skipVotes = new Set();
   lastRequestAt = new Map();
   followerCache.clear();
-  pendingRequests = 0;
 };
 
 export const onConfigChange = async (newConfig: Config): Promise<void> => {
@@ -1949,6 +2002,7 @@ export const getConnectionStatus = (): ConnectionStatus => ({
   anonymous: config.anonymousMode,
   channel: activeChannel(),
   requests: requests.length,
+  waiting: songRequestQueue.size,
   currentSong,
 });
 

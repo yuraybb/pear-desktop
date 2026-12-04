@@ -450,6 +450,7 @@ const showStatus = async (ctx: MenuContext<Config>): Promise<void> => {
           : t(key('status.bot-not-connected'))
     }`,
     `${t(key('status.requests'))}: ${status.requests}`,
+    `${t(key('status.waiting'))}: ${status.waiting}`,
     `${t(key('status.spotify'))}: ${
       !current.spotifyEnabled
         ? t(key('status.spotify-disabled'))

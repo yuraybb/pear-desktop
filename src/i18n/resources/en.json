@@ -1248,7 +1248,8 @@
         "spotify-disabled": "Disabled",
         "spotify-not-configured": "No credentials",
         "title": "Twitch Song Requests",
-        "unavailable": "Unavailable in anonymous mode"
+        "unavailable": "Unavailable in anonymous mode",
+        "waiting": "Waiting requests"
       },
       "token": {
         "error-message": "Twitch rejected this token. Make sure it has the chat:read, chat:edit, channel:read:redemptions and channel:manage:redemptions scopes.",
