@@ -1804,19 +1804,14 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   if (volumeNames.has(command)) {
     if (!(await allow(message, config.commands.volume))) return;
 
-    if (!argument) {
-      reply(message, t(key('chat.volume-usage')));
-      return;
-    }
-
     const volume = Number(argument);
-    if (!Number.isFinite(volume) || volume < 0 || volume > 100) {
-      reply(message, t(key('chat.volume-usage')));
+    if (!argument || !Number.isFinite(volume) || volume < 0 || volume > 100) {
       return;
     }
 
+    // Volume changes are silent on purpose: a reply per command would only
+    // flood the chat with messages that carry no new information.
     context?.ipc.send('peard:update-volume', Math.round(volume));
-    reply(message, t(key('chat.volume-set'), { volume: Math.round(volume) }));
     return;
   }
 

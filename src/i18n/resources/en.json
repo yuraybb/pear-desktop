@@ -1007,9 +1007,7 @@
         "song-not-found": "@{{user}} I couldn't find that song.",
         "song-too-long": "@{{user}} that song is longer than {{minutes}} minutes.",
         "song-unavailable": "@{{user}} \"{{title}}\" is not available on YouTube Music (removed or blocked in this region).",
-        "spotify-not-found": "@{{user}} I couldn't find that Spotify track on YouTube Music.",
-        "volume-set": "Volume set to {{volume}}%.",
-        "volume-usage": "Usage: volume <0-100>"
+        "spotify-not-found": "@{{user}} I couldn't find that Spotify track on YouTube Music."
       },
       "description": "Queue songs from Twitch chat and channel point redemptions",
       "dialog": {
