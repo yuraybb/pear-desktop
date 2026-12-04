@@ -1311,16 +1311,15 @@ const buildQueueMessage = async (): Promise<string> => {
   if (queue) pruneRequests(queue, snapshotAt);
 
   if (requests.length === 0) {
-    return t(key('chat.queue-empty'));
+    return '';
   }
 
   const previewCount = Math.max(1, config.queuePreviewCount);
   const preview = requests.slice(0, previewCount);
 
-  const lines = preview.map((request, index) => {
-    const author = request.author ? ` — ${request.author}` : '';
-    return `${index + 1}. ${request.title}${author} (@${request.user})`;
-  });
+  const lines = preview.map(
+    (request, index) => `${index + 1}. ${request.title} (@${request.user})`,
+  );
 
   const more =
     requests.length > preview.length
@@ -1479,7 +1478,7 @@ const handleRemove = async (
     }
 
     if (!target) {
-      return t(key('chat.remove-not-found'), { user: message.displayName });
+      return '';
     }
 
     const removed = target;
@@ -1748,7 +1747,8 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   if (queueNames.has(command)) {
     if (!(await allow(message, config.commands.queue))) return;
 
-    reply(message, await buildQueueMessage());
+    const queueMessage = await buildQueueMessage();
+    if (queueMessage) reply(message, queueMessage);
     return;
   }
 
@@ -1763,7 +1763,8 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   if (removeNames.has(command)) {
     if (!(await allow(message, config.commands.remove))) return;
 
-    reply(message, await handleRemove(message, argument));
+    const removeReply = await handleRemove(message, argument);
+    if (removeReply) reply(message, removeReply);
     return;
   }
 
