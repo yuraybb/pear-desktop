@@ -1436,12 +1436,10 @@ const buildHelpMessage = (): string => {
 
 const handleSkip = (message: ChatMessage): string => {
   const threshold = Math.max(0, config.skipVoteThreshold);
-  if (threshold <= 0) {
-    const prefix = config.commandPrefix || '!';
-    return t(key('chat.mods-only-skip'), {
-      command: `${prefix}${primaryCommandName(config.nextCommand, 'next')}`,
-    });
-  }
+
+  // Skipping itself is silent: the track changes right away, so a message
+  // would only spend chat quota. Only vote progress is reported.
+  if (threshold <= 0) return '';
 
   if (skipVotes.has(message.userLogin)) {
     return t(key('chat.skip-already-voted'), { user: message.displayName });
@@ -1451,10 +1449,7 @@ const handleSkip = (message: ChatMessage): string => {
 
   if (skipVotes.size >= threshold) {
     skipCurrent();
-    return t(key('chat.skip-voted'), {
-      votes: skipVotes.size,
-      threshold,
-    });
+    return '';
   }
 
   return t(key('chat.skip-vote'), { votes: skipVotes.size, threshold });
@@ -1760,7 +1755,8 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   if (skipNames.has(command)) {
     if (!(await allow(message, config.commands.skip))) return;
 
-    reply(message, handleSkip(message));
+    const skipReply = handleSkip(message);
+    if (skipReply) reply(message, skipReply);
     return;
   }
 
@@ -1819,7 +1815,7 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
     if (!(await allow(message, config.commands.next))) return;
 
     skipCurrent();
-    reply(message, t(key('chat.skipped')));
+    reply(message, t(key('chat.next')));
     return;
   }
 
