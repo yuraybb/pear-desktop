@@ -1,14 +1,14 @@
 /**
  * A waiting line for song requests. Looking a song up takes a second or two, so
- * requests are handled one by one; the line interleaves viewers instead of
- * serving them strictly first-come, first-served, so one person cannot delay
- * everybody else.
+ * requests are handled one by one in arrival order. `!priority` jumps ahead of
+ * the line; a viewer can only keep a few requests waiting, so nobody has to
+ * wait long behind a spammer.
  */
 
 export interface QueuedRequestJob {
-  /** Viewer login used for round-robin fairness. */
+  /** Viewer login, used for the per-viewer waiting cap. */
   user: string;
-  /** Deduplication key inside one viewer's line. */
+  /** Deduplication key inside one viewer's requests. */
   key: string;
   priority: boolean;
   /** Paid requests ignore the per-viewer waiting cap. */
@@ -24,16 +24,9 @@ interface PendingJob<Job, Result> {
   resolve: (result: Result | null) => void;
 }
 
-interface UserLine<Job, Result> {
-  priority: PendingJob<Job, Result>[];
-  normal: PendingJob<Job, Result>[];
-}
-
-export class FairRequestQueue<Job extends QueuedRequestJob, Result> {
-  private readonly lines = new Map<string, UserLine<Job, Result>>();
-  private order: string[] = [];
+export class RequestQueue<Job extends QueuedRequestJob, Result> {
+  private readonly pending: PendingJob<Job, Result>[] = [];
   private active: PendingJob<Job, Result> | null = null;
-  private total = 0;
   private running = false;
 
   constructor(
@@ -47,31 +40,26 @@ export class FairRequestQueue<Job extends QueuedRequestJob, Result> {
 
   /** Jobs that are still waiting for their turn. */
   get size(): number {
-    return this.total;
+    return this.pending.length;
   }
 
   enqueue(job: Job): EnqueueOutcome<Result> {
-    const existing = this.lines.get(job.user);
-    const waiting = existing
-      ? existing.priority.length + existing.normal.length
-      : 0;
-
-    if (!job.bypassUserLimit && waiting >= this.options.maxPerUser) {
+    if (
+      !job.bypassUserLimit &&
+      this.waitingFor(job.user) >= this.options.maxPerUser
+    ) {
       return { queued: false, reason: 'user-limit' };
     }
 
-    if (this.total >= this.options.maxTotal) {
+    if (this.pending.length >= this.options.maxTotal) {
       return { queued: false, reason: 'full' };
     }
 
-    const duplicated = existing
-      ? [...existing.priority, ...existing.normal].some(
-          (pending) => pending.job.key === job.key,
-        )
-      : false;
-
     if (
-      duplicated ||
+      this.pending.some(
+        (pending) =>
+          pending.job.user === job.user && pending.job.key === job.key,
+      ) ||
       (this.active !== null &&
         this.active.job.user === job.user &&
         this.active.job.key === job.key)
@@ -84,14 +72,7 @@ export class FairRequestQueue<Job extends QueuedRequestJob, Result> {
       resolve = settle;
     });
 
-    const line = existing ?? { priority: [], normal: [] };
-    if (!existing) this.lines.set(job.user, line);
-
-    (job.priority ? line.priority : line.normal).push({ job, resolve });
-    this.total += 1;
-
-    if (!this.order.includes(job.user)) this.order.push(job.user);
-
+    this.pending.push({ job, resolve });
     this.start();
 
     return { queued: true, done };
@@ -99,15 +80,15 @@ export class FairRequestQueue<Job extends QueuedRequestJob, Result> {
 
   /** Drops every waiting job. A job that is already running still finishes. */
   cancelAll(): void {
-    for (const line of this.lines.values()) {
-      for (const pending of [...line.priority, ...line.normal]) {
-        pending.resolve(null);
-      }
+    for (const pending of this.pending) {
+      pending.resolve(null);
     }
 
-    this.lines.clear();
-    this.order = [];
-    this.total = 0;
+    this.pending.length = 0;
+  }
+
+  private waitingFor(user: string): number {
+    return this.pending.filter((pending) => pending.job.user === user).length;
   }
 
   private start(): void {
@@ -143,38 +124,17 @@ export class FairRequestQueue<Job extends QueuedRequestJob, Result> {
       this.running = false;
 
       // A job could have arrived while the loop was finishing.
-      if (this.total > 0) this.start();
+      if (this.pending.length > 0) this.start();
     }
   }
 
   private takeNext(): PendingJob<Job, Result> | null {
-    // Priority jobs jump the line, but still take turns between viewers.
-    for (const tier of ['priority', 'normal'] as const) {
-      for (let index = 0; index < this.order.length; index += 1) {
-        const user = this.order[index];
-        const line = this.lines.get(user);
-        if (!line) continue;
+    if (this.pending.length === 0) return null;
 
-        const next = (
-          tier === 'priority' ? line.priority : line.normal
-        ).shift();
-        if (!next) continue;
+    // Requests keep their arrival order; priority requests jump ahead of them.
+    const index = this.pending.findIndex((pending) => pending.job.priority);
+    const [next] = this.pending.splice(index >= 0 ? index : 0, 1);
 
-        this.total -= 1;
-
-        if (line.priority.length === 0 && line.normal.length === 0) {
-          this.lines.delete(user);
-          this.order.splice(index, 1);
-        } else {
-          // Move the served viewer to the back so the next one gets a turn.
-          this.order.splice(index, 1);
-          this.order.push(user);
-        }
-
-        return next;
-      }
-    }
-
-    return null;
+    return next;
   }
 }

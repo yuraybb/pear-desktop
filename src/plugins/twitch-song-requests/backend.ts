@@ -4,7 +4,7 @@ import { t } from '@/i18n';
 
 import { findBlockedEntry, parseBlocklist } from './blocklist';
 import {
-  FairRequestQueue,
+  RequestQueue,
   type EnqueueOutcome,
   type QueuedRequestJob,
 } from './request-queue';
@@ -204,10 +204,10 @@ const MAX_WAITING_PER_USER = 3;
 
 /**
  * Requests are handled one by one because every search and playability check
- * hits the network. The line interleaves viewers, so one spammer cannot make
- * everybody else wait behind their requests.
+ * hits the network. They keep their arrival order, so songs are queued in the
+ * order viewers asked for them; only `!priority` jumps ahead.
  */
-const songRequestQueue = new FairRequestQueue<RequestJob, AddRequestResult>({
+const songRequestQueue = new RequestQueue<RequestJob, AddRequestResult>({
   maxTotal: MAX_WAITING_REQUESTS,
   maxPerUser: MAX_WAITING_PER_USER,
   process: (job) =>
