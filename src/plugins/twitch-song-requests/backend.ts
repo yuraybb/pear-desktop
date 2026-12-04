@@ -1069,20 +1069,6 @@ const addSongRequest = async (
   priority = false,
 ): Promise<AddRequestResult> => {
   const cleanQuery = query.trim();
-  const prefix = config.commandPrefix || '!';
-
-  if (!cleanQuery) {
-    return {
-      ok: false,
-      message: t(key('chat.request-usage'), {
-        user: displayName,
-        command: `${prefix}${primaryCommandName(
-          priority ? config.priorityCommand : config.requestCommand,
-          priority ? 'priority' : 'sr',
-        )}`,
-      }),
-    };
-  }
 
   if (cleanQuery.length > 200) {
     return {
@@ -1708,6 +1694,9 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
 
   if (priorityNames.has(command)) {
     if (!(await allow(message, config.commands.priority))) return;
+
+    // Nothing to request without a song, so the command stays silent.
+    if (!argument) return;
 
     const result = await withRequestSlot(() =>
       addSongRequest(

@@ -995,7 +995,6 @@
         "queue-more": " | +{{extra}} more",
         "remove-done": "@{{user}} removed \"{{title}}\" from the queue.",
         "request-too-long": "@{{user}} that request is too long.",
-        "request-usage": "@{{user}} {{command}} <song name or link>",
         "resumed": "▶️",
         "reward-needs-song": "@{{user}} please include a song name in the reward text.",
         "skip-already-voted": "@{{user}} you already voted to skip.",

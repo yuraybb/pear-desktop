@@ -992,7 +992,6 @@
         "queue-more": " | ще +{{extra}}",
         "remove-done": "@{{user}} видалено «{{title}}» з черги.",
         "request-too-long": "@{{user}} запит задовгий.",
-        "request-usage": "@{{user}} {{command}} <назва пісні або посилання>",
         "resumed": "▶️",
         "reward-needs-song": "@{{user}} додайте назву пісні в текст нагороди.",
         "skip-already-voted": "@{{user}} ви вже проголосували за скіп.",
