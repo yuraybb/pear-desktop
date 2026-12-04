@@ -1,7 +1,7 @@
 /**
  * A waiting line for song requests. Looking a song up takes a second or two, so
  * requests are handled one by one in arrival order. `!priority` jumps ahead of
- * the line; a viewer can only keep a few requests waiting, so nobody has to
+ * the line; a viewer can only keep a few requests in flight, so nobody has to
  * wait long behind a spammer.
  */
 
@@ -46,12 +46,12 @@ export class RequestQueue<Job extends QueuedRequestJob, Result> {
   enqueue(job: Job): EnqueueOutcome<Result> {
     if (
       !job.bypassUserLimit &&
-      this.waitingFor(job.user) >= this.options.maxPerUser
+      this.inFlightFor(job.user) >= this.options.maxPerUser
     ) {
       return { queued: false, reason: 'user-limit' };
     }
 
-    if (this.pending.length >= this.options.maxTotal) {
+    if (this.inFlight() >= this.options.maxTotal) {
       return { queued: false, reason: 'full' };
     }
 
@@ -87,8 +87,17 @@ export class RequestQueue<Job extends QueuedRequestJob, Result> {
     this.pending.length = 0;
   }
 
-  private waitingFor(user: string): number {
-    return this.pending.filter((pending) => pending.job.user === user).length;
+  private inFlight(): number {
+    return this.pending.length + (this.active ? 1 : 0);
+  }
+
+  private inFlightFor(user: string): number {
+    const running = this.active?.job.user === user ? 1 : 0;
+
+    return (
+      running +
+      this.pending.filter((pending) => pending.job.user === user).length
+    );
   }
 
   private start(): void {

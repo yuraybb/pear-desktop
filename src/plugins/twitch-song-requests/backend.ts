@@ -197,9 +197,9 @@ const withRequestLock = async <T>(task: () => T | Promise<T>): Promise<T> => {
   }
 };
 
-/** How many requests may wait at once before chat gets a "busy" reply. */
+/** How many requests may be in flight at once before chat gets a "busy" reply. */
 const MAX_WAITING_REQUESTS = 100;
-/** How many requests one viewer may keep waiting at once. */
+/** How many requests one viewer may keep in flight at once. */
 const MAX_WAITING_PER_USER = 3;
 
 /**
