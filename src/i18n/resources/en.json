@@ -963,7 +963,7 @@
     "twitch-song-requests": {
       "chat": {
         "add-failed": "@{{user}} I couldn't add that song to the queue.",
-        "added": "@{{user}} added \"{{title}}\"{{author}} to the queue (position {{position}}).",
+        "added": "@{{user}} ☑️ \"{{title}}\" added to the queue #{{position}}",
         "blocked-artist": "@{{user}} the streamer blocked this artist ({{entry}}).",
         "blocked-track": "@{{user}} the streamer blocked this track ({{entry}}).",
         "busy": "The request queue is busy right now, please try again in a moment.",
@@ -987,7 +987,7 @@
         "now-playing-announce": "▶ Now playing: {{title}}",
         "paused": "Paused.",
         "player-not-ready": "@{{user}} the player is not ready yet.",
-        "priority-added": "@{{user}} added \"{{title}}\"{{author}} as the next song (priority).",
+        "priority-added": "@{{user}} ☑️ \"{{title}}\" added as the next song",
         "priority-busy": "@{{user}} priority is locked until \"{{title}}\" by @{{requester}} starts playing.",
         "queue": "Queue ({{total}}): {{items}}",
         "queue-cleared": "Queue cleared.",

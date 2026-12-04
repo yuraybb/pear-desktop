@@ -1293,14 +1293,11 @@ const addSongRequest = async (
 
   const position = priority ? 1 : requests.length;
 
-  const author = song.author ? ` — ${song.author}` : '';
-
   return {
     ok: true,
     message: t(key(priority ? 'chat.priority-added' : 'chat.added'), {
       user: displayName,
       title: song.title,
-      author,
       position,
     }),
     song,
