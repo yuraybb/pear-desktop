@@ -1700,6 +1700,174 @@ const reply = (message: ChatMessage, text: string): void => {
 const withMention = (userName: string, text: string): string =>
   text.includes(`@${userName}`) ? text : `@${userName} ${text}`;
 
+interface CommandDefinition {
+  access: keyof CommandAccessConfig;
+  aliases: (config: Config) => string[];
+  run: (message: ChatMessage, argument: string) => Promise<void> | void;
+}
+
+/**
+ * Chooses the subscription outcome for a chat request. A bare command and a
+ * queued job that was rejected as a duplicate stay silent on purpose.
+ */
+const queueChatRequest = async (
+  message: ChatMessage,
+  argument: string,
+  priority: boolean,
+): Promise<void> => {
+  if (!argument) return;
+
+  const outcome = enqueueRequest(
+    message.userLogin,
+    message.displayName,
+    argument,
+    'chat',
+    { priority },
+  );
+
+  if (!outcome.queued) {
+    if (outcome.reason === 'full') reply(message, t(key('chat.busy')));
+    return;
+  }
+
+  const result = await outcome.done;
+  if (result) reply(message, result.message);
+};
+
+const COMMANDS: CommandDefinition[] = [
+  {
+    access: 'priority',
+    aliases: (config) => [config.priorityCommand, 'priority', 'pr'],
+    run: (message, argument) => queueChatRequest(message, argument, true),
+  },
+  {
+    access: 'request',
+    aliases: (config) => [
+      config.requestCommand,
+      'sr',
+      'songrequest',
+      'request',
+    ],
+    run: (message, argument) => queueChatRequest(message, argument, false),
+  },
+  {
+    access: 'queue',
+    aliases: (config) => [config.queueCommand, 'queue', 'q'],
+    run: async (message) => {
+      const text = await buildQueueMessage();
+      if (text) reply(message, text);
+    },
+  },
+  {
+    access: 'skip',
+    aliases: (config) => [config.skipCommand, 'skip', 'voteskip'],
+    run: (message) => {
+      const text = handleSkip(message);
+      if (text) reply(message, text);
+    },
+  },
+  {
+    access: 'remove',
+    aliases: (config) => [config.removeCommand, 'remove', 'wrongsong'],
+    run: async (message, argument) => {
+      const text = await handleRemove(message, argument);
+      if (text) reply(message, text);
+    },
+  },
+  {
+    access: 'nowPlaying',
+    aliases: (config) => [config.nowPlayingCommand, 'np', 'song'],
+    run: (message) => {
+      reply(message, buildNowPlayingMessage());
+    },
+  },
+  {
+    access: 'help',
+    aliases: (config) => [config.helpCommand, 'help', 'commands'],
+    run: (message) => {
+      reply(message, buildHelpMessage());
+    },
+  },
+  {
+    access: 'pause',
+    aliases: (config) => [config.pauseCommand, 'pause'],
+    run: (message) => {
+      context?.ipc.send('peard:pause');
+      reply(message, t(key('chat.paused')));
+    },
+  },
+  {
+    access: 'play',
+    aliases: (config) => [config.playCommand, 'play', 'resume'],
+    run: (message) => {
+      context?.ipc.send('peard:play');
+      reply(message, t(key('chat.resumed')));
+    },
+  },
+  {
+    access: 'volume',
+    aliases: (config) => [config.volumeCommand, 'volume'],
+    run: (_message, argument) => {
+      const volume = Number(argument);
+      if (!argument || !Number.isFinite(volume) || volume < 0 || volume > 100) {
+        return;
+      }
+
+      // Volume changes are silent on purpose: a reply per command would only
+      // flood the chat with messages that carry no new information.
+      context?.ipc.send('peard:update-volume', Math.round(volume));
+    },
+  },
+  {
+    access: 'next',
+    aliases: (config) => [config.nextCommand, 'next'],
+    run: (message) => {
+      skipCurrent();
+      reply(message, t(key('chat.next')));
+    },
+  },
+  {
+    access: 'clearQueue',
+    aliases: (config) => [config.clearQueueCommand, 'clearqueue'],
+    run: async (message) => {
+      await clearRequestQueue();
+      reply(message, t(key('chat.queue-cleared')));
+    },
+  },
+];
+
+/**
+ * Config values are comma separated alias lists, so every command name is
+ * expanded and normalised before it is matched against the incoming message.
+ */
+const buildCommandIndex = (config: Config): Map<string, CommandDefinition> => {
+  const index = new Map<string, CommandDefinition>();
+
+  for (const definition of COMMANDS) {
+    const names = definition
+      .aliases(config)
+      .flatMap((value) => value.split(','))
+      .map((value) => value.trim().toLowerCase().replace(/^!/, ''))
+      .filter(Boolean);
+
+    for (const name of names) index.set(name, definition);
+  }
+
+  return index;
+};
+
+const commandIndexes = new WeakMap<Config, Map<string, CommandDefinition>>();
+
+const commandsFor = (config: Config): Map<string, CommandDefinition> => {
+  const cached = commandIndexes.get(config);
+  if (cached) return cached;
+
+  const index = buildCommandIndex(config);
+  commandIndexes.set(config, index);
+
+  return index;
+};
+
 const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   if (!started) return;
 
@@ -1717,161 +1885,12 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   const command = rawCommand.toLowerCase();
   const argument = rest.join(' ').trim();
 
-  const names = (...values: string[]): Set<string> =>
-    new Set(
-      values
-        .flatMap((value) => value.split(','))
-        .map((value) => value.trim().toLowerCase().replace(/^!/, ''))
-        .filter(Boolean),
-    );
+  const definition = commandsFor(config).get(command);
+  if (!definition) return;
 
-  const requestNames = names(
-    config.requestCommand,
-    'sr',
-    'songrequest',
-    'request',
-  );
-  const priorityNames = names(config.priorityCommand, 'priority', 'pr');
-  const queueNames = names(config.queueCommand, 'queue', 'q');
-  const skipNames = names(config.skipCommand, 'skip', 'voteskip');
-  const removeNames = names(config.removeCommand, 'remove', 'wrongsong');
-  const nowPlayingNames = names(config.nowPlayingCommand, 'np', 'song');
-  const helpNames = names(config.helpCommand, 'help', 'commands');
-  const playNames = names(config.playCommand, 'play', 'resume');
-  const pauseNames = names(config.pauseCommand, 'pause');
-  const volumeNames = names(config.volumeCommand, 'volume');
-  const nextNames = names(config.nextCommand, 'next');
-  const clearQueueNames = names(config.clearQueueCommand, 'clearqueue');
+  if (!(await allow(message, config.commands[definition.access]))) return;
 
-  if (priorityNames.has(command)) {
-    if (!(await allow(message, config.commands.priority))) return;
-
-    // Nothing to request without a song, so the command stays silent.
-    if (!argument) return;
-
-    const outcome = enqueueRequest(
-      message.userLogin,
-      message.displayName,
-      argument,
-      'chat',
-      { priority: true },
-    );
-
-    if (!outcome.queued) {
-      if (outcome.reason === 'full') reply(message, t(key('chat.busy')));
-      return;
-    }
-
-    const result = await outcome.done;
-    if (result) reply(message, result.message);
-    return;
-  }
-
-  if (requestNames.has(command)) {
-    if (!(await allow(message, config.commands.request))) return;
-
-    // A bare request without song text carries nothing to answer.
-    if (!argument) return;
-
-    const outcome = enqueueRequest(
-      message.userLogin,
-      message.displayName,
-      argument,
-      'chat',
-    );
-
-    if (!outcome.queued) {
-      if (outcome.reason === 'full') reply(message, t(key('chat.busy')));
-      return;
-    }
-
-    const result = await outcome.done;
-    if (result) reply(message, result.message);
-    return;
-  }
-
-  if (queueNames.has(command)) {
-    if (!(await allow(message, config.commands.queue))) return;
-
-    const queueMessage = await buildQueueMessage();
-    if (queueMessage) reply(message, queueMessage);
-    return;
-  }
-
-  if (skipNames.has(command)) {
-    if (!(await allow(message, config.commands.skip))) return;
-
-    const skipReply = handleSkip(message);
-    if (skipReply) reply(message, skipReply);
-    return;
-  }
-
-  if (removeNames.has(command)) {
-    if (!(await allow(message, config.commands.remove))) return;
-
-    const removeReply = await handleRemove(message, argument);
-    if (removeReply) reply(message, removeReply);
-    return;
-  }
-
-  if (nowPlayingNames.has(command)) {
-    if (!(await allow(message, config.commands.nowPlaying))) return;
-
-    reply(message, buildNowPlayingMessage());
-    return;
-  }
-
-  if (helpNames.has(command)) {
-    if (!(await allow(message, config.commands.help))) return;
-
-    reply(message, buildHelpMessage());
-    return;
-  }
-
-  if (pauseNames.has(command)) {
-    if (!(await allow(message, config.commands.pause))) return;
-
-    context?.ipc.send('peard:pause');
-    reply(message, t(key('chat.paused')));
-    return;
-  }
-
-  if (playNames.has(command)) {
-    if (!(await allow(message, config.commands.play))) return;
-
-    context?.ipc.send('peard:play');
-    reply(message, t(key('chat.resumed')));
-    return;
-  }
-
-  if (volumeNames.has(command)) {
-    if (!(await allow(message, config.commands.volume))) return;
-
-    const volume = Number(argument);
-    if (!argument || !Number.isFinite(volume) || volume < 0 || volume > 100) {
-      return;
-    }
-
-    // Volume changes are silent on purpose: a reply per command would only
-    // flood the chat with messages that carry no new information.
-    context?.ipc.send('peard:update-volume', Math.round(volume));
-    return;
-  }
-
-  if (nextNames.has(command)) {
-    if (!(await allow(message, config.commands.next))) return;
-
-    skipCurrent();
-    reply(message, t(key('chat.next')));
-    return;
-  }
-
-  if (clearQueueNames.has(command)) {
-    if (!(await allow(message, config.commands.clearQueue))) return;
-
-    await clearRequestQueue();
-    reply(message, t(key('chat.queue-cleared')));
-  }
+  await definition.run(message, argument);
 };
 
 const SECRET_FIELDS = [
