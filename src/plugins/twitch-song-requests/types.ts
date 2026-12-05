@@ -1,4 +1,10 @@
-import type { ResolvedSong } from './search';
+export interface ResolvedSong {
+  videoId: string;
+  title: string;
+  author?: string;
+  durationSeconds?: number;
+  source: 'url' | 'id' | 'search' | 'spotify';
+}
 
 export type RequestSource = 'chat' | 'channel_points';
 

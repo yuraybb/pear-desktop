@@ -6,16 +6,10 @@ import {
   textOf,
 } from './utils';
 
+import type { ResolvedSong } from './types';
+
 const VIDEO_ID_PATTERN = /^[a-zA-Z0-9_-]{11}$/;
 const DURATION_PATTERN = /^\d{1,2}:\d{2}(?::\d{2})?$/;
-
-export interface ResolvedSong {
-  videoId: string;
-  title: string;
-  author?: string;
-  durationSeconds?: number;
-  source: 'url' | 'id' | 'search' | 'spotify';
-}
 
 const normaliseBylinePart = (part: string): string => part.trim();
 

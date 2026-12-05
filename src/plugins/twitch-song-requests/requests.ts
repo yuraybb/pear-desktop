@@ -12,7 +12,6 @@ import {
   extractVideoId,
   fetchVideoMetadata,
   parseSearchResults,
-  type ResolvedSong,
 } from './search';
 import {
   fetchSpotifyTrack,
@@ -25,6 +24,7 @@ import {
   type QueueEntry,
   type RequestFailure,
   type RequestSource,
+  type ResolvedSong,
   type SongRequest,
 } from './types';
 import { errorMessage, key, warn } from './utils';
