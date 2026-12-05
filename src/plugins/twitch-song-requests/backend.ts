@@ -20,6 +20,7 @@ import {
   resolveSpotifyTrackId,
   SpotifyTrackNotFoundError,
 } from './spotify';
+import { resetState, state } from './state';
 import { TwitchApi, type TwitchIdentity } from './twitch/api';
 import {
   TwitchEventSubClient,
@@ -32,7 +33,6 @@ import {
   type IrcStatus,
 } from './twitch/irc';
 import {
-  defaultConfig,
   type CommandAccess,
   type CommandAccessConfig,
   type CommandRole,
@@ -80,21 +80,10 @@ const primaryCommandName = (value: string, fallback: string): string =>
  * Channel used for the current mode: the anonymous mode has its own channel
  * setting, so signing in with Twitch never picks up the anonymous one.
  */
-const activeChannel = (source: Config = config): string =>
+const activeChannel = (source: Config = state.config): string =>
   normaliseChannel(
     source.anonymousMode ? source.anonymousChannel : source.channel,
   );
-
-interface PendingSearch {
-  resolve: (value: unknown) => void;
-  reject: (reason: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
-
-interface PendingPlayabilityCheck {
-  resolve: (playable: boolean) => void;
-  timer: ReturnType<typeof setTimeout>;
-}
 
 interface RequestFailure {
   ok: false;
@@ -130,24 +119,6 @@ export interface ConnectionStatus {
   currentSong: CurrentSong | null;
 }
 
-let context: BackendContext<Config> | null = null;
-let config: Config = defaultConfig;
-let irc: TwitchIrcClient | null = null;
-let botIrc: TwitchIrcClient | null = null;
-let eventSub: TwitchEventSubClient | null = null;
-let api: TwitchApi | null = null;
-let botApi: TwitchApi | null = null;
-let started = false;
-
-let currentSong: CurrentSong | null = null;
-/** Requested songs that have not started yet, in request order. */
-let requests: SongRequest[] = [];
-/** The single priority request that must play before another one is allowed. */
-let priorityRequest: { videoId: string; title: string; user: string } | null =
-  null;
-let skipVotes = new Set<string>();
-let lastRequestAt = new Map<string, number>();
-
 /** EventSub is at-least-once, so redemptions must be handled once. */
 const HANDLED_REDEMPTION_TTL_MS = 10 * 60_000;
 const handledRedemptions = new Map<string, number>();
@@ -167,31 +138,15 @@ const isDuplicateRedemption = (id: string): boolean => {
   return false;
 };
 
-let chatStatus: IrcStatus = 'disconnected';
-let botChatStatus: IrcStatus = 'disconnected';
-let botIdentity: TwitchIdentity | null = null;
-let eventSubStatus: EventSubStatus = 'disconnected';
-
-let pendingSearches = new Map<string, PendingSearch>();
-let pendingChecks = new Map<string, PendingPlayabilityCheck>();
-let searchCounter = 0;
-let checkCounter = 0;
-let queuePromise: Promise<unknown> | null = null;
-let queueCancel: (() => void) | null = null;
-let requestChain: Promise<void> = Promise.resolve();
-
-/** Bumped by every `connect()` so a slow, outdated attempt can bail out. */
-let connectGeneration = 0;
-
 /**
  * Serializes queue mutations so two simultaneous requests cannot both think
  * the queue is empty and start playback at the same time.
  */
 const withRequestLock = async <T>(task: () => T | Promise<T>): Promise<T> => {
-  const previous = requestChain;
+  const previous = state.requestChain;
   let release: () => void = () => {};
 
-  requestChain = new Promise<void>((resolve) => {
+  state.requestChain = new Promise<void>((resolve) => {
     release = resolve;
   });
 
@@ -252,9 +207,9 @@ const enqueueRequest = (
 
 /** Mirrors the request list into the player so the queue can mark songs. */
 const syncRendererRequests = (): void => {
-  context?.ipc.send(
+  state.context?.ipc.send(
     'twitch-sr:requests',
-    requests.map((request) => ({
+    state.requests.map((request) => ({
       videoId: request.videoId,
       user: request.user,
       priority: request.priority === true,
@@ -273,12 +228,12 @@ const sayInChat = (text: string, replyToId?: string): void => {
   if (!chatText) return;
 
   // Prefer the optional bot account; fall back to the streamer account.
-  const sender = botIrc?.isConnected() ? botIrc : irc;
+  const sender = state.botIrc?.isConnected() ? state.botIrc : state.irc;
 
   if (!sender?.say(chatText, replyToId)) {
-    if (config.anonymousMode) {
+    if (state.config.anonymousMode) {
       // Anonymous chat is read-only, so replies become in-app notifications.
-      context?.ipc.send('twitch-sr:notice', chatText);
+      state.context?.ipc.send('twitch-sr:notice', chatText);
       log('Chat reply shown in the app (anonymous mode):', chatText);
       return;
     }
@@ -316,7 +271,7 @@ const deleteChatMessage = async (
   const channel = activeChannel();
   if (!channel) return;
 
-  const accounts = [api, botApi].filter(
+  const accounts = [state.api, state.botApi].filter(
     (client): client is TwitchApi => client !== null,
   );
 
@@ -361,32 +316,32 @@ const onVideoSrcChanged = (event: IpcMainEvent, data: unknown): void => {
     const videoId = asString(details.videoId);
     if (!videoId) return;
 
-    currentSong = {
+    state.currentSong = {
       videoId,
       title: asString(details.title) ?? '',
       author: asString(details.author),
       lengthSeconds: asNumber(details.lengthSeconds),
     };
 
-    skipVotes = new Set();
+    state.skipVotes = new Set();
 
     // The song that just started (and everything before it) left the request
     // queue.
-    const startedIndex = requests.findIndex(
+    const startedIndex = state.requests.findIndex(
       (request) => request.videoId === videoId,
     );
     if (startedIndex >= 0) {
-      requests = requests.slice(startedIndex + 1);
+      state.requests = state.requests.slice(startedIndex + 1);
       syncRendererRequests();
     }
 
-    if (priorityRequest) {
-      const priorityVideoId = priorityRequest.videoId;
+    if (state.priorityRequest) {
+      const priorityVideoId = state.priorityRequest.videoId;
       if (
         priorityVideoId === videoId ||
-        !requests.some((request) => request.videoId === priorityVideoId)
+        !state.requests.some((request) => request.videoId === priorityVideoId)
       ) {
-        priorityRequest = null;
+        state.priorityRequest = null;
       }
     }
 
@@ -394,12 +349,14 @@ const onVideoSrcChanged = (event: IpcMainEvent, data: unknown): void => {
     // streamer plays manually.
     if (
       startedIndex >= 0 &&
-      config.announceNowPlaying &&
-      config.announceInChat
+      state.config.announceNowPlaying &&
+      state.config.announceInChat
     ) {
-      const author = currentSong.author ? ` — ${currentSong.author}` : '';
+      const author = state.currentSong.author
+        ? ` — ${state.currentSong.author}`
+        : '';
       sayInChat(
-        `${t(key('chat.now-playing-announce'), { title: currentSong.title })}${author}`,
+        `${t(key('chat.now-playing-announce'), { title: state.currentSong.title })}${author}`,
       );
     }
   }).catch((error) => {
@@ -418,11 +375,11 @@ const onSearchResult = (
   const id = asString(requestId);
   if (!id) return;
 
-  const pending = pendingSearches.get(id);
+  const pending = state.pendingSearches.get(id);
   if (!pending) return;
 
   clearTimeout(pending.timer);
-  pendingSearches.delete(id);
+  state.pendingSearches.delete(id);
 
   const message = asString(error);
   if (message) {
@@ -444,11 +401,11 @@ const onCheckResult = (
   const id = asString(requestId);
   if (!id) return;
 
-  const pending = pendingChecks.get(id);
+  const pending = state.pendingChecks.get(id);
   if (!pending) return;
 
   clearTimeout(pending.timer);
-  pendingChecks.delete(id);
+  state.pendingChecks.delete(id);
 
   const message = asString(error);
   if (message) {
@@ -468,11 +425,11 @@ const onRequestsReady = (event: IpcMainEvent): void => {
 };
 
 const connect = async (): Promise<void> => {
-  const generation = (connectGeneration += 1);
-  const snapshot = config;
+  const generation = (state.connectGeneration += 1);
+  const snapshot = state.config;
 
   followerCache.clear();
-  followerScopeWarned = false;
+  state.followerScopeWarned = false;
 
   const channel = activeChannel(snapshot);
   if (!channel) {
@@ -484,17 +441,17 @@ const connect = async (): Promise<void> => {
   const apiClient = snapshot.anonymousMode
     ? null
     : new TwitchApi(
-        () => config,
+        () => state.config,
         async (patch) => {
-          await context?.setConfig(patch);
-          config = { ...config, ...patch };
+          await state.context?.setConfig(patch);
+          state.config = { ...state.config, ...patch };
         },
       );
 
   const token = apiClient ? await apiClient.getAccessToken() : null;
   const identity = token && apiClient ? await apiClient.validate() : null;
 
-  if (generation !== connectGeneration) return;
+  if (generation !== state.connectGeneration) return;
 
   if (!snapshot.anonymousMode && !identity) {
     disconnect();
@@ -524,8 +481,8 @@ const connect = async (): Promise<void> => {
     token: identity ? (token ?? undefined) : undefined,
     onMessage: (message) => {
       if (
-        config.removeLinks &&
-        !config.anonymousMode &&
+        state.config.removeLinks &&
+        !state.config.anonymousMode &&
         !isOwnChatMessage(message.message) &&
         LINK_PATTERN.test(message.message)
       ) {
@@ -542,7 +499,7 @@ const connect = async (): Promise<void> => {
       });
     },
     onStatus: (status, detail) => {
-      chatStatus = status;
+      state.chatStatus = status;
       if (detail) warn(`Twitch chat ${status}: ${detail}`);
     },
   });
@@ -553,10 +510,10 @@ const connect = async (): Promise<void> => {
 
   if (!snapshot.anonymousMode) {
     const client = new TwitchApi(
-      () => config,
+      () => state.config,
       async (patch) => {
-        await context?.setConfig(patch);
-        config = { ...config, ...patch };
+        await state.context?.setConfig(patch);
+        state.config = { ...state.config, ...patch };
       },
       'bot',
     );
@@ -564,7 +521,7 @@ const connect = async (): Promise<void> => {
     const botToken = await client.getAccessToken();
     const botIdentityResult = botToken ? await client.validate() : null;
 
-    if (generation !== connectGeneration) return;
+    if (generation !== state.connectGeneration) return;
 
     // Two IRC connections under the same nick would kick each other.
     if (
@@ -585,7 +542,7 @@ const connect = async (): Promise<void> => {
         // The bot only writes: chat is read by the streamer account.
         onMessage: () => {},
         onStatus: (status, detail) => {
-          botChatStatus = status;
+          state.botChatStatus = status;
           if (detail) warn(`Twitch bot chat ${status}: ${detail}`);
         },
       });
@@ -607,7 +564,7 @@ const connect = async (): Promise<void> => {
       try {
         const broadcaster = await apiClient.getUserByLogin(channel);
 
-        if (generation !== connectGeneration) return;
+        if (generation !== state.connectGeneration) return;
 
         if (broadcaster) {
           // Redemption scopes only cover the broadcaster's own channel, so a
@@ -631,22 +588,22 @@ const connect = async (): Promise<void> => {
     }
   }
 
-  if (generation !== connectGeneration) return;
+  if (generation !== state.connectGeneration) return;
 
   // No awaits after this point: the new clients replace the old ones at once.
   disconnect();
 
-  api = apiClient;
-  botApi = botApiClient;
-  botIdentity = resolvedBotIdentity;
-  botChatStatus = resolvedBotIdentity ? 'connecting' : 'disconnected';
+  state.api = apiClient;
+  state.botApi = botApiClient;
+  state.botIdentity = resolvedBotIdentity;
+  state.botChatStatus = resolvedBotIdentity ? 'connecting' : 'disconnected';
 
-  irc = ircClient;
-  irc.connect();
+  state.irc = ircClient;
+  state.irc.connect();
 
   if (botIrcClient) {
-    botIrc = botIrcClient;
-    botIrc.connect();
+    state.botIrc = botIrcClient;
+    state.botIrc.connect();
   }
 
   if (eventSubChannelId && apiClient) {
@@ -658,20 +615,20 @@ const connect = async (): Promise<void> => {
         });
       },
       (status, detail) => {
-        if (eventSub !== client) return;
-        eventSubStatus = status;
+        if (state.eventSub !== client) return;
+        state.eventSubStatus = status;
         if (detail) warn(`Twitch EventSub ${status}: ${detail}`);
       },
     );
 
-    eventSub = client;
+    state.eventSub = client;
     client.connect(eventSubChannelId).catch((error) => {
-      if (eventSub !== client) return;
-      eventSubStatus = 'error';
+      if (state.eventSub !== client) return;
+      state.eventSubStatus = 'error';
       warn('Failed to connect to Twitch EventSub:', errorMessage(error));
     });
   } else if (snapshot.channelPointsEnabled) {
-    eventSubStatus = eventSubError ? 'error' : 'disconnected';
+    state.eventSubStatus = eventSubError ? 'error' : 'disconnected';
     log(
       snapshot.anonymousMode
         ? 'Channel points are unavailable in anonymous mode'
@@ -684,27 +641,27 @@ const disconnect = (): void => {
   // Waiting requests belong to the connection that is going away.
   songRequestQueue.cancelAll();
 
-  irc?.disconnect();
-  irc = null;
+  state.irc?.disconnect();
+  state.irc = null;
 
-  botIrc?.disconnect();
-  botIrc = null;
+  state.botIrc?.disconnect();
+  state.botIrc = null;
 
-  eventSub?.disconnect();
-  eventSub = null;
+  state.eventSub?.disconnect();
+  state.eventSub = null;
 
-  api = null;
-  botApi = null;
-  botIdentity = null;
-  chatStatus = 'disconnected';
-  botChatStatus = 'disconnected';
-  eventSubStatus = 'disconnected';
+  state.api = null;
+  state.botApi = null;
+  state.botIdentity = null;
+  state.chatStatus = 'disconnected';
+  state.botChatStatus = 'disconnected';
+  state.eventSubStatus = 'disconnected';
 };
 
 const requestQueue = async (): Promise<unknown> => {
-  if (queuePromise) return queuePromise;
+  if (state.queuePromise) return state.queuePromise;
 
-  queuePromise = new Promise<unknown>((resolve) => {
+  state.queuePromise = new Promise<unknown>((resolve) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -714,8 +671,8 @@ const requestQueue = async (): Promise<unknown> => {
 
       if (timer) clearTimeout(timer);
       ipcMain.removeListener('peard:get-queue-response', listener);
-      queuePromise = null;
-      queueCancel = null;
+      state.queuePromise = null;
+      state.queueCancel = null;
       resolve(value);
     };
 
@@ -723,19 +680,19 @@ const requestQueue = async (): Promise<unknown> => {
       finish(queue);
     };
 
-    queueCancel = () => finish(null);
+    state.queueCancel = () => finish(null);
     timer = setTimeout(() => finish(null), 3000);
     ipcMain.once('peard:get-queue-response', listener);
 
     try {
-      context?.ipc.send('peard:get-queue');
+      state.context?.ipc.send('peard:get-queue');
     } catch (error) {
       warn('Failed to request the queue:', errorMessage(error));
       finish(null);
     }
   });
 
-  return queuePromise;
+  return state.queuePromise;
 };
 
 const parseQueue = (value: unknown): QueueEntry[] => {
@@ -787,46 +744,46 @@ const getQueueSnapshot = async (): Promise<QueueEntry[] | null> => {
 
 const pruneRequests = (queue: QueueEntry[], snapshotAt = Date.now()): void => {
   const videoIds = new Set(queue.map((item) => item.videoId));
-  if (currentSong) videoIds.add(currentSong.videoId);
+  if (state.currentSong) videoIds.add(state.currentSong.videoId);
 
-  const before = requests.length;
+  const before = state.requests.length;
   // A request added after the snapshot was taken is not in that snapshot yet.
-  requests = requests.filter(
+  state.requests = state.requests.filter(
     (request) =>
       request.requestedAt < snapshotAt || videoIds.has(request.videoId),
   );
 
-  const priorityVideoId = priorityRequest?.videoId;
+  const priorityVideoId = state.priorityRequest?.videoId;
   if (
     priorityVideoId &&
-    currentSong?.videoId !== priorityVideoId &&
-    !requests.some((request) => request.videoId === priorityVideoId)
+    state.currentSong?.videoId !== priorityVideoId &&
+    !state.requests.some((request) => request.videoId === priorityVideoId)
   ) {
-    priorityRequest = null;
+    state.priorityRequest = null;
   }
 
-  if (requests.length !== before) syncRendererRequests();
+  if (state.requests.length !== before) syncRendererRequests();
 };
 
 const searchYtMusic = async (query: string): Promise<ResolvedSong[]> => {
-  if (!context) return [];
+  if (!state.context) return [];
 
-  const requestId = `search-${++searchCounter}`;
-  const timeoutMs = Math.max(5, config.requestTimeoutSeconds) * 1000;
+  const requestId = `search-${++state.searchCounter}`;
+  const timeoutMs = Math.max(5, state.config.requestTimeoutSeconds) * 1000;
 
   const result = await new Promise<unknown>((resolve, reject) => {
     const timer = setTimeout(() => {
-      pendingSearches.delete(requestId);
+      state.pendingSearches.delete(requestId);
       reject(new Error('Search timed out'));
     }, timeoutMs);
 
-    pendingSearches.set(requestId, { resolve, reject, timer });
+    state.pendingSearches.set(requestId, { resolve, reject, timer });
 
     try {
-      context?.ipc.send('twitch-sr:search', requestId, query);
+      state.context?.ipc.send('twitch-sr:search', requestId, query);
     } catch (error) {
       clearTimeout(timer);
-      pendingSearches.delete(requestId);
+      state.pendingSearches.delete(requestId);
       reject(new Error(errorMessage(error)));
     }
   });
@@ -839,7 +796,7 @@ const searchYtMusic = async (query: string): Promise<ResolvedSong[]> => {
  * "artist title" against the YouTube Music search.
  */
 const resolveSpotifySong = async (trackId: string): Promise<ResolvedSong> => {
-  const track = await fetchSpotifyTrack(trackId, config);
+  const track = await fetchSpotifyTrack(trackId, state.config);
   const query = [...track.artists, track.title].filter(Boolean).join(' ');
   const results = await searchYtMusic(query);
   const match = results[0];
@@ -861,7 +818,7 @@ const resolveSpotifySong = async (trackId: string): Promise<ResolvedSong> => {
 const resolveRequest = async (
   query: string,
 ): Promise<ResolvedSong | undefined> => {
-  if (config.spotifyEnabled) {
+  if (state.config.spotifyEnabled) {
     const spotifyTrackId = await resolveSpotifyTrackId(query);
     if (spotifyTrackId) return await resolveSpotifySong(spotifyTrackId);
   }
@@ -890,25 +847,25 @@ const PLAYABILITY_TIMEOUT_MS = 8000;
  * never starts.
  */
 const checkPlayable = async (videoId: string): Promise<boolean> => {
-  const ctx = context;
+  const ctx = state.context;
   if (!ctx) return true;
 
   return await new Promise<boolean>((resolve) => {
-    const requestId = `check-${(checkCounter += 1)}`;
+    const requestId = `check-${(state.checkCounter += 1)}`;
 
     const timer = setTimeout(() => {
-      pendingChecks.delete(requestId);
+      state.pendingChecks.delete(requestId);
       log('Playability check timed out, assuming playable:', videoId);
       resolve(true);
     }, PLAYABILITY_TIMEOUT_MS);
 
-    pendingChecks.set(requestId, { resolve, timer });
+    state.pendingChecks.set(requestId, { resolve, timer });
 
     try {
       ctx.ipc.send('twitch-sr:check', requestId, videoId);
     } catch (error) {
       clearTimeout(timer);
-      pendingChecks.delete(requestId);
+      state.pendingChecks.delete(requestId);
       warn('Playability check failed:', errorMessage(error));
       resolve(true);
     }
@@ -920,26 +877,26 @@ const addToQueue = async (
   queue: QueueEntry[],
   priority = false,
 ): Promise<boolean> => {
-  if (!context) return false;
+  if (!state.context) return false;
 
   // Search takes a few seconds, so the queue may have moved on since the check.
   const latest = (await getQueueSnapshot()) ?? queue;
 
   if (latest.length === 0) {
-    context.ipc.send('twitch-sr:play', videoId);
+    state.context.ipc.send('twitch-sr:play', videoId);
 
     for (let attempt = 0; attempt < 12; attempt += 1) {
       await sleep(500);
       const snapshot = await getQueueSnapshot();
       if (snapshot?.some((item) => item.videoId === videoId)) return true;
-      if (currentSong?.videoId === videoId) return true;
+      if (state.currentSong?.videoId === videoId) return true;
     }
 
-    return currentSong?.videoId === videoId;
+    return state.currentSong?.videoId === videoId;
   }
 
   const currentIndex = latest.findIndex((item) => item.selected);
-  const pendingIds = new Set(requests.map((request) => request.videoId));
+  const pendingIds = new Set(state.requests.map((request) => request.videoId));
 
   // Right after the current song, but after the requests that are already
   // queued, so requests keep the order they were made in. A priority request
@@ -953,7 +910,7 @@ const addToQueue = async (
     });
   }
 
-  context.ipc.send('twitch-sr:insert-at', videoId, insertIndex);
+  state.context.ipc.send('twitch-sr:insert-at', videoId, insertIndex);
 
   for (let attempt = 0; attempt < 20; attempt += 1) {
     await sleep(300);
@@ -971,9 +928,9 @@ const addToQueue = async (
 const migrateCommandRoles = async (
   ctx: BackendContext<Config>,
 ): Promise<void> => {
-  if (config.commandRolesMigrated) return;
+  if (state.config.commandRolesMigrated) return;
 
-  const commands = { ...config.commands };
+  const commands = { ...state.config.commands };
   let changed = false;
 
   for (const name of Object.keys(commands) as (keyof CommandAccessConfig)[]) {
@@ -984,7 +941,7 @@ const migrateCommandRoles = async (
     changed = true;
   }
 
-  config = { ...config, commands, commandRolesMigrated: true };
+  state.config = { ...state.config, commands, commandRolesMigrated: true };
 
   if (changed) {
     await ctx.setConfig({ commands, commandRolesMigrated: true });
@@ -1011,7 +968,7 @@ const removePlayerQueueCopies = async (videoId: string): Promise<void> => {
   if (indices.length === 0) return;
 
   for (const index of indices) {
-    context?.ipc.send('peard:remove-from-queue', index);
+    state.context?.ipc.send('peard:remove-from-queue', index);
   }
 
   await sleep(300);
@@ -1023,7 +980,6 @@ const isPrivileged = (message: ChatMessage): boolean =>
 const FOLLOWER_CACHE_TTL_MS = 5 * 60_000;
 const FOLLOWER_CACHE_MAX = 5000;
 const followerCache = new Map<string, { value: boolean; at: number }>();
-let followerScopeWarned = false;
 
 const pruneFollowerCache = (): void => {
   if (followerCache.size < FOLLOWER_CACHE_MAX) return;
@@ -1037,17 +993,17 @@ const pruneFollowerCache = (): void => {
 };
 
 const isFollower = async (message: ChatMessage): Promise<boolean> => {
-  if (config.anonymousMode || !message.userId || !api) return false;
+  if (state.config.anonymousMode || !message.userId || !state.api) return false;
 
   const cached = followerCache.get(message.userId);
   if (cached && Date.now() - cached.at < FOLLOWER_CACHE_TTL_MS) {
     return cached.value;
   }
 
-  const scopes = api.getIdentity()?.scopes ?? [];
+  const scopes = state.api.getIdentity()?.scopes ?? [];
   if (!scopes.includes('moderator:read:followers')) {
-    if (!followerScopeWarned) {
-      followerScopeWarned = true;
+    if (!state.followerScopeWarned) {
+      state.followerScopeWarned = true;
       warn(
         'Follower checks need the moderator:read:followers scope: log in again to enable them',
       );
@@ -1056,7 +1012,7 @@ const isFollower = async (message: ChatMessage): Promise<boolean> => {
   }
 
   try {
-    const value = await api.isFollower(message.userId);
+    const value = await state.api.isFollower(message.userId);
     pruneFollowerCache();
     followerCache.set(message.userId, { value, at: Date.now() });
     return value;
@@ -1097,15 +1053,15 @@ const allow = async (
 
   const role = await resolveRole(
     message,
-    !config.anonymousMode && roles.includes('follower'),
+    !state.config.anonymousMode && roles.includes('follower'),
   );
 
   return roles.includes(role);
 };
 
 const skipCurrent = (): void => {
-  skipVotes = new Set();
-  context?.ipc.send('peard:next-video');
+  state.skipVotes = new Set();
+  state.context?.ipc.send('peard:next-video');
 };
 
 interface RequestAttempt {
@@ -1127,49 +1083,49 @@ const requestFailed = (message: string): RequestFailure => ({
 const checkRequestLimits = (attempt: RequestAttempt): RequestFailure | null => {
   const { userLogin, displayName, priority } = attempt;
 
-  if (priority && priorityRequest) {
+  if (priority && state.priorityRequest) {
     return requestFailed(
       t(key('chat.priority-busy'), {
         user: displayName,
-        title: priorityRequest.title,
-        requester: priorityRequest.user,
+        title: state.priorityRequest.title,
+        requester: state.priorityRequest.user,
       }),
     );
   }
 
   if (
     !priority &&
-    config.maxQueueSize > 0 &&
-    requests.length >= config.maxQueueSize
+    state.config.maxQueueSize > 0 &&
+    state.requests.length >= state.config.maxQueueSize
   ) {
     return requestFailed(
       t(key('chat.queue-full'), {
         user: displayName,
-        max: config.maxQueueSize,
+        max: state.config.maxQueueSize,
       }),
     );
   }
 
-  const activeForUser = requests.filter(
+  const activeForUser = state.requests.filter(
     (request) => request.userLogin === userLogin,
   );
 
   if (
     !priority &&
-    config.maxRequestsPerUser > 0 &&
-    activeForUser.length >= config.maxRequestsPerUser
+    state.config.maxRequestsPerUser > 0 &&
+    activeForUser.length >= state.config.maxRequestsPerUser
   ) {
     return requestFailed(
       t(key('chat.max-per-user'), {
         user: displayName,
-        max: config.maxRequestsPerUser,
+        max: state.config.maxRequestsPerUser,
       }),
     );
   }
 
   if (attempt.source === 'chat') {
-    const cooldownMs = Math.max(0, config.userCooldownSeconds) * 1000;
-    const lastRequest = lastRequestAt.get(userLogin) ?? 0;
+    const cooldownMs = Math.max(0, state.config.userCooldownSeconds) * 1000;
+    const lastRequest = state.lastRequestAt.get(userLogin) ?? 0;
     const remaining = cooldownMs - (Date.now() - lastRequest);
 
     if (cooldownMs > 0 && remaining > 0) {
@@ -1219,7 +1175,7 @@ const checkSongAllowed = (
 ): RequestFailure | null => {
   const blockedArtist = findBlockedEntry(
     song.author,
-    parseBlocklist(config.blockedArtists),
+    parseBlocklist(state.config.blockedArtists),
   );
 
   if (blockedArtist) {
@@ -1233,7 +1189,7 @@ const checkSongAllowed = (
 
   const blockedTrack = findBlockedEntry(
     song.title,
-    parseBlocklist(config.blockedTracks),
+    parseBlocklist(state.config.blockedTracks),
   );
 
   if (blockedTrack) {
@@ -1246,22 +1202,22 @@ const checkSongAllowed = (
   }
 
   if (
-    !config.allowDuplicates &&
-    (requests.some((request) => request.videoId === song.videoId) ||
-      currentSong?.videoId === song.videoId)
+    !state.config.allowDuplicates &&
+    (state.requests.some((request) => request.videoId === song.videoId) ||
+      state.currentSong?.videoId === song.videoId)
   ) {
     return requestFailed(t(key('chat.duplicate'), { user: displayName }));
   }
 
   if (
-    config.maxSongDurationMinutes > 0 &&
+    state.config.maxSongDurationMinutes > 0 &&
     song.durationSeconds !== undefined &&
-    song.durationSeconds > config.maxSongDurationMinutes * 60
+    song.durationSeconds > state.config.maxSongDurationMinutes * 60
   ) {
     return requestFailed(
       t(key('chat.song-too-long'), {
         user: displayName,
-        minutes: config.maxSongDurationMinutes,
+        minutes: state.config.maxSongDurationMinutes,
       }),
     );
   }
@@ -1291,7 +1247,7 @@ const commitRequest = async (
 ): Promise<AddRequestResult> => {
   const { userLogin, displayName, source, priority } = attempt;
 
-  if (!config.allowDuplicates) {
+  if (!state.config.allowDuplicates) {
     await removePlayerQueueCopies(song.videoId);
   }
 
@@ -1302,7 +1258,7 @@ const commitRequest = async (
   }
 
   if (source === 'chat') {
-    lastRequestAt.set(userLogin, Date.now());
+    state.lastRequestAt.set(userLogin, Date.now());
   }
 
   const request: SongRequest = {
@@ -1316,11 +1272,11 @@ const commitRequest = async (
     priority,
   };
 
-  if (priority) requests.unshift(request);
-  else requests.push(request);
+  if (priority) state.requests.unshift(request);
+  else state.requests.push(request);
 
-  if (priority && currentSong?.videoId !== song.videoId) {
-    priorityRequest = {
+  if (priority && state.currentSong?.videoId !== song.videoId) {
+    state.priorityRequest = {
       videoId: song.videoId,
       title: song.title,
       user: displayName,
@@ -1329,7 +1285,7 @@ const commitRequest = async (
 
   syncRendererRequests();
 
-  const position = priority ? 1 : requests.length;
+  const position = priority ? 1 : state.requests.length;
 
   return {
     ok: true,
@@ -1397,46 +1353,48 @@ const buildQueueMessage = async (): Promise<string> => {
   const queue = await getQueueSnapshot();
   if (queue) pruneRequests(queue, snapshotAt);
 
-  if (requests.length === 0) {
+  if (state.requests.length === 0) {
     return '';
   }
 
-  const previewCount = Math.max(1, config.queuePreviewCount);
-  const preview = requests.slice(0, previewCount);
+  const previewCount = Math.max(1, state.config.queuePreviewCount);
+  const preview = state.requests.slice(0, previewCount);
 
   const lines = preview.map(
     (request, index) => `${index + 1}. ${request.title} (@${request.user})`,
   );
 
   const more =
-    requests.length > preview.length
+    state.requests.length > preview.length
       ? t(key('chat.queue-more'), {
-          extra: requests.length - preview.length,
+          extra: state.requests.length - preview.length,
         })
       : '';
 
   return `${t(key('chat.queue'), {
-    total: requests.length,
+    total: state.requests.length,
     items: lines.join(' | '),
   })}${more}`;
 };
 
 const buildNowPlayingMessage = (): string => {
-  if (!currentSong) return t(key('chat.nothing-playing'));
+  if (!state.currentSong) return t(key('chat.nothing-playing'));
 
-  const author = currentSong.author ? ` — ${currentSong.author}` : '';
-  const duration = currentSong.lengthSeconds
-    ? ` (${formatDuration(currentSong.lengthSeconds)})`
+  const author = state.currentSong.author
+    ? ` — ${state.currentSong.author}`
+    : '';
+  const duration = state.currentSong.lengthSeconds
+    ? ` (${formatDuration(state.currentSong.lengthSeconds)})`
     : '';
 
   return `${t(key('chat.now-playing'), {
-    title: currentSong.title,
+    title: state.currentSong.title,
   })}${author}${duration}`;
 };
 
 const buildHelpMessage = (): string => {
-  const prefix = config.commandPrefix || '!';
-  const { commands } = config;
+  const prefix = state.config.commandPrefix || '!';
+  const { commands } = state.config;
 
   const line = (command: string, descriptionKey: string): string =>
     t(key(descriptionKey), { prefix, command });
@@ -1446,7 +1404,7 @@ const buildHelpMessage = (): string => {
   if (commands.request.enabled) {
     lines.push(
       line(
-        primaryCommandName(config.requestCommand, 'sr'),
+        primaryCommandName(state.config.requestCommand, 'sr'),
         'chat.help-request',
       ),
     );
@@ -1454,25 +1412,31 @@ const buildHelpMessage = (): string => {
   if (commands.priority.enabled) {
     lines.push(
       line(
-        primaryCommandName(config.priorityCommand, 'priority'),
+        primaryCommandName(state.config.priorityCommand, 'priority'),
         'chat.help-priority',
       ),
     );
   }
   if (commands.queue.enabled) {
     lines.push(
-      line(primaryCommandName(config.queueCommand, 'queue'), 'chat.help-queue'),
+      line(
+        primaryCommandName(state.config.queueCommand, 'queue'),
+        'chat.help-queue',
+      ),
     );
   }
   if (commands.skip.enabled) {
     lines.push(
-      line(primaryCommandName(config.skipCommand, 'skip'), 'chat.help-skip'),
+      line(
+        primaryCommandName(state.config.skipCommand, 'skip'),
+        'chat.help-skip',
+      ),
     );
   }
   if (commands.remove.enabled) {
     lines.push(
       line(
-        primaryCommandName(config.removeCommand, 'remove'),
+        primaryCommandName(state.config.removeCommand, 'remove'),
         'chat.help-remove',
       ),
     );
@@ -1480,38 +1444,47 @@ const buildHelpMessage = (): string => {
   if (commands.nowPlaying.enabled) {
     lines.push(
       line(
-        primaryCommandName(config.nowPlayingCommand, 'np'),
+        primaryCommandName(state.config.nowPlayingCommand, 'np'),
         'chat.help-now-playing',
       ),
     );
   }
   if (commands.play.enabled) {
     lines.push(
-      line(primaryCommandName(config.playCommand, 'play'), 'chat.help-play'),
+      line(
+        primaryCommandName(state.config.playCommand, 'play'),
+        'chat.help-play',
+      ),
     );
   }
   if (commands.pause.enabled) {
     lines.push(
-      line(primaryCommandName(config.pauseCommand, 'pause'), 'chat.help-pause'),
+      line(
+        primaryCommandName(state.config.pauseCommand, 'pause'),
+        'chat.help-pause',
+      ),
     );
   }
   if (commands.volume.enabled) {
     lines.push(
       line(
-        primaryCommandName(config.volumeCommand, 'volume'),
+        primaryCommandName(state.config.volumeCommand, 'volume'),
         'chat.help-volume',
       ),
     );
   }
   if (commands.next.enabled) {
     lines.push(
-      line(primaryCommandName(config.nextCommand, 'next'), 'chat.help-next'),
+      line(
+        primaryCommandName(state.config.nextCommand, 'next'),
+        'chat.help-next',
+      ),
     );
   }
   if (commands.clearQueue.enabled) {
     lines.push(
       line(
-        primaryCommandName(config.clearQueueCommand, 'clearqueue'),
+        primaryCommandName(state.config.clearQueueCommand, 'clearqueue'),
         'chat.help-clear-queue',
       ),
     );
@@ -1521,24 +1494,24 @@ const buildHelpMessage = (): string => {
 };
 
 const handleSkip = (message: ChatMessage): string => {
-  const threshold = Math.max(0, config.skipVoteThreshold);
+  const threshold = Math.max(0, state.config.skipVoteThreshold);
 
   // Skipping itself is silent: the track changes right away, so a message
   // would only spend chat quota. Only vote progress is reported.
   if (threshold <= 0) return '';
 
-  if (skipVotes.has(message.userLogin)) {
+  if (state.skipVotes.has(message.userLogin)) {
     return t(key('chat.skip-already-voted'), { user: message.displayName });
   }
 
-  skipVotes.add(message.userLogin);
+  state.skipVotes.add(message.userLogin);
 
-  if (skipVotes.size >= threshold) {
+  if (state.skipVotes.size >= threshold) {
     skipCurrent();
     return '';
   }
 
-  return t(key('chat.skip-vote'), { votes: skipVotes.size, threshold });
+  return t(key('chat.skip-vote'), { votes: state.skipVotes.size, threshold });
 };
 
 const handleRemove = async (
@@ -1553,13 +1526,13 @@ const handleRemove = async (
 
     if (argument && isPrivileged(message) && /^\d+$/.test(argument)) {
       const position = Number(argument);
-      if (position >= 1 && position <= requests.length) {
-        target = requests[position - 1];
+      if (position >= 1 && position <= state.requests.length) {
+        target = state.requests[position - 1];
       }
     }
 
     if (!target) {
-      target = [...requests]
+      target = [...state.requests]
         .reverse()
         .find((request) => request.userLogin === message.userLogin);
     }
@@ -1573,15 +1546,15 @@ const handleRemove = async (
       queue?.findIndex((item) => item.videoId === removed.videoId) ?? -1;
 
     if (queueIndex >= 0) {
-      context?.ipc.send('peard:remove-from-queue', queueIndex);
+      state.context?.ipc.send('peard:remove-from-queue', queueIndex);
     }
 
-    requests = requests.filter(
+    state.requests = state.requests.filter(
       (request) => request.videoId !== removed.videoId,
     );
 
-    if (priorityRequest?.videoId === removed.videoId) {
-      priorityRequest = null;
+    if (state.priorityRequest?.videoId === removed.videoId) {
+      state.priorityRequest = null;
     }
 
     syncRendererRequests();
@@ -1595,13 +1568,13 @@ const handleRemove = async (
 const fulfillRedemption = async (
   redemption: ChannelPointRedemption,
 ): Promise<void> => {
-  if (!config.channelPointsFulfill || !api) return;
+  if (!state.config.channelPointsFulfill || !state.api) return;
 
-  const scopes = api.getIdentity()?.scopes ?? [];
+  const scopes = state.api.getIdentity()?.scopes ?? [];
   if (!scopes.includes('channel:manage:redemptions')) return;
 
   try {
-    await api.updateRedemptionStatus(
+    await state.api.updateRedemptionStatus(
       redemption.broadcasterUserId,
       redemption.rewardId,
       redemption.id,
@@ -1615,13 +1588,13 @@ const fulfillRedemption = async (
 const cancelRedemption = async (
   redemption: ChannelPointRedemption,
 ): Promise<void> => {
-  if (!config.channelPointsCancelOnFailure || !api) return;
+  if (!state.config.channelPointsCancelOnFailure || !state.api) return;
 
-  const scopes = api.getIdentity()?.scopes ?? [];
+  const scopes = state.api.getIdentity()?.scopes ?? [];
   if (!scopes.includes('channel:manage:redemptions')) return;
 
   try {
-    await api.updateRedemptionStatus(
+    await state.api.updateRedemptionStatus(
       redemption.broadcasterUserId,
       redemption.rewardId,
       redemption.id,
@@ -1635,9 +1608,11 @@ const cancelRedemption = async (
 const handleRedemption = async (
   redemption: ChannelPointRedemption,
 ): Promise<void> => {
-  if (!config.channelPointsEnabled) return;
+  if (!state.config.channelPointsEnabled) return;
 
-  const expectedTitle = config.channelPointsRewardTitle.trim().toLowerCase();
+  const expectedTitle = state.config.channelPointsRewardTitle
+    .trim()
+    .toLowerCase();
   if (!expectedTitle) return;
 
   if (redemption.rewardTitle.trim().toLowerCase() !== expectedTitle) {
@@ -1648,7 +1623,7 @@ const handleRedemption = async (
 
   const query = redemption.userInput.trim();
   if (!query) {
-    if (config.announceInChat) {
+    if (state.config.announceInChat) {
       sayInChat(
         withMention(
           redemption.userName,
@@ -1669,7 +1644,7 @@ const handleRedemption = async (
   );
 
   if (!outcome.queued) {
-    if (config.announceInChat) {
+    if (state.config.announceInChat) {
       sayInChat(withMention(redemption.userName, t(key('chat.busy'))));
     }
     await cancelRedemption(redemption);
@@ -1684,7 +1659,7 @@ const handleRedemption = async (
     return;
   }
 
-  if (config.announceInChat) {
+  if (state.config.announceInChat) {
     sayInChat(withMention(redemption.userName, result.message));
   }
 
@@ -1701,9 +1676,9 @@ const clearRequestQueue = async (): Promise<void> => {
   songRequestQueue.cancelAll();
 
   await withRequestLock(async () => {
-    const ids = new Set(requests.map((request) => request.videoId));
-    requests = [];
-    priorityRequest = null;
+    const ids = new Set(state.requests.map((request) => request.videoId));
+    state.requests = [];
+    state.priorityRequest = null;
     syncRendererRequests();
 
     if (ids.size === 0) return;
@@ -1717,7 +1692,7 @@ const clearRequestQueue = async (): Promise<void> => {
       .reverse();
 
     for (const index of indices) {
-      context?.ipc.send('peard:remove-from-queue', index);
+      state.context?.ipc.send('peard:remove-from-queue', index);
     }
   });
 };
@@ -1740,8 +1715,8 @@ const reply = (message: ChatMessage, text: string): void => {
   // Only the command message that will actually be removed loses its context:
   // mention the requester then, and keep threaded replies for everything else.
   const willBeDeleted =
-    !config.anonymousMode &&
-    config.removeLinks &&
+    !state.config.anonymousMode &&
+    state.config.removeLinks &&
     LINK_PATTERN.test(message.message);
   const chatText = truncateChat(
     willBeDeleted
@@ -1750,7 +1725,7 @@ const reply = (message: ChatMessage, text: string): void => {
   );
 
   // Anonymous mode cannot write to chat, so always surface replies in the app.
-  if (config.announceInChat || config.anonymousMode) {
+  if (state.config.announceInChat || state.config.anonymousMode) {
     sayInChat(chatText, willBeDeleted ? undefined : message.id);
   }
 
@@ -1853,7 +1828,7 @@ const COMMANDS: CommandDefinition[] = [
     access: 'pause',
     aliases: (config) => [config.pauseCommand, 'pause'],
     run: (message) => {
-      context?.ipc.send('peard:pause');
+      state.context?.ipc.send('peard:pause');
       reply(message, t(key('chat.paused')));
     },
   },
@@ -1861,7 +1836,7 @@ const COMMANDS: CommandDefinition[] = [
     access: 'play',
     aliases: (config) => [config.playCommand, 'play', 'resume'],
     run: (message) => {
-      context?.ipc.send('peard:play');
+      state.context?.ipc.send('peard:play');
       reply(message, t(key('chat.resumed')));
     },
   },
@@ -1876,7 +1851,7 @@ const COMMANDS: CommandDefinition[] = [
 
       // Volume changes are silent on purpose: a reply per command would only
       // flood the chat with messages that carry no new information.
-      context?.ipc.send('peard:update-volume', Math.round(volume));
+      state.context?.ipc.send('peard:update-volume', Math.round(volume));
     },
   },
   {
@@ -1924,19 +1899,19 @@ const commandsFor = (config: Config): Map<string, CommandDefinition> => {
   if (cached) return cached;
 
   const index = buildCommandIndex(config);
-  commandIndexes.set(config, index);
+  commandIndexes.set(state.config, index);
 
   return index;
 };
 
 const handleChatMessage = async (message: ChatMessage): Promise<void> => {
-  if (!started) return;
+  if (!state.started) return;
 
   // Only ignore the echo of our own replies, not every message from the
   // authenticated account: the broadcaster usually tests with that account.
   if (isOwnChatMessage(message.message)) return;
 
-  const prefix = config.commandPrefix || '!';
+  const prefix = state.config.commandPrefix || '!';
   if (!message.message.startsWith(prefix)) return;
 
   const body = message.message.slice(prefix.length).trim();
@@ -1946,10 +1921,10 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   const command = rawCommand.toLowerCase();
   const argument = rest.join(' ').trim();
 
-  const definition = commandsFor(config).get(command);
+  const definition = commandsFor(state.config).get(command);
   if (!definition) return;
 
-  if (!(await allow(message, config.commands[definition.access]))) return;
+  if (!(await allow(message, state.config.commands[definition.access]))) return;
 
   await definition.run(message, argument);
 };
@@ -1972,7 +1947,7 @@ const migratePlaintextSecrets = async (): Promise<void> => {
   let removed = false;
 
   for (const field of SECRET_FIELDS) {
-    const value = config[field];
+    const value = state.config[field];
     if (!value || value.startsWith('safe:')) continue;
 
     try {
@@ -1985,8 +1960,8 @@ const migratePlaintextSecrets = async (): Promise<void> => {
 
   if (Object.keys(patch).length === 0) return;
 
-  await context?.setConfig(patch);
-  config = { ...config, ...patch };
+  await state.context?.setConfig(patch);
+  state.config = { ...state.config, ...patch };
 
   if (removed) {
     warn(
@@ -1996,9 +1971,9 @@ const migratePlaintextSecrets = async (): Promise<void> => {
 };
 
 export const start = async (ctx: BackendContext<Config>): Promise<void> => {
-  context = ctx;
-  config = await ctx.getConfig();
-  started = true;
+  state.context = ctx;
+  state.config = await ctx.getConfig();
+  state.started = true;
 
   await migratePlaintextSecrets();
   await migrateCommandRoles(ctx);
@@ -2012,45 +1987,34 @@ export const start = async (ctx: BackendContext<Config>): Promise<void> => {
 };
 
 export const stop = (): void => {
-  started = false;
-
   ipcMain.removeListener('peard:video-src-changed', onVideoSrcChanged);
   ipcMain.removeListener('twitch-sr:search-result', onSearchResult);
   ipcMain.removeListener('twitch-sr:check-result', onCheckResult);
   ipcMain.removeListener('twitch-sr:requests-ready', onRequestsReady);
 
-  queueCancel?.();
+  state.queueCancel?.();
   disconnect();
-  context?.ipc.send('twitch-sr:requests', []);
-  context = null;
+  state.context?.ipc.send('twitch-sr:requests', []);
 
-  for (const pending of pendingSearches.values()) {
+  for (const pending of state.pendingSearches.values()) {
     clearTimeout(pending.timer);
     pending.reject(new Error('Plugin stopped'));
   }
 
-  pendingSearches = new Map();
-
-  for (const pending of pendingChecks.values()) {
+  for (const pending of state.pendingChecks.values()) {
     clearTimeout(pending.timer);
     pending.resolve(true);
   }
 
-  pendingChecks = new Map();
-
-  requests = [];
-  currentSong = null;
-  priorityRequest = null;
-  skipVotes = new Set();
-  lastRequestAt = new Map();
   followerCache.clear();
+  resetState();
 };
 
 export const onConfigChange = async (newConfig: Config): Promise<void> => {
-  const previous = config;
-  config = newConfig;
+  const previous = state.config;
+  state.config = newConfig;
 
-  if (!started) return;
+  if (!state.started) return;
 
   // Token refreshes also update the config, so only reconnect for settings that
   // actually change the connection. The menu calls `reconnectTwitch` explicitly
@@ -2070,20 +2034,20 @@ export const onConfigChange = async (newConfig: Config): Promise<void> => {
 };
 
 export const reconnectTwitch = async (): Promise<void> => {
-  if (started) await connect();
+  if (state.started) await connect();
 };
 
 export const getConnectionStatus = (): ConnectionStatus => ({
-  chat: chatStatus,
-  eventsub: eventSubStatus,
-  identity: api?.getIdentity() ?? null,
-  botChat: botChatStatus,
-  botIdentity,
-  anonymous: config.anonymousMode,
+  chat: state.chatStatus,
+  eventsub: state.eventSubStatus,
+  identity: state.api?.getIdentity() ?? null,
+  botChat: state.botChatStatus,
+  botIdentity: state.botIdentity,
+  anonymous: state.config.anonymousMode,
   channel: activeChannel(),
-  requests: requests.length,
+  requests: state.requests.length,
   waiting: songRequestQueue.size,
-  currentSong,
+  currentSong: state.currentSong,
 });
 
 export const backend = {
