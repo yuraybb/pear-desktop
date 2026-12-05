@@ -1,4 +1,3 @@
-import { decryptSecret } from './secrets';
 import {
   asArray,
   asJsonObject,
@@ -7,16 +6,10 @@ import {
   errorMessage,
   getPath,
   log,
-  secondsToMs,
 } from './utils';
 
-import type { TwitchSongRequestsConfig } from './types';
-
-const TOKEN_URL = 'https://accounts.spotify.com/api/token';
-const API_URL = 'https://api.spotify.com/v1';
 const TRACK_PAGE_URL = 'https://open.spotify.com/track/';
 const EMBED_URL = 'https://open.spotify.com/embed/track/';
-const TOKEN_REFRESH_MARGIN_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 10_000;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 
@@ -155,7 +148,9 @@ const parseEmbedTrack = (
  * duration. The embed page carries a clean JSON payload, the regular track page
  * provides Open Graph / `music:` meta tags as a fallback.
  */
-const fetchPublicTrack = async (trackId: string): Promise<SpotifyTrack> => {
+export const fetchSpotifyTrack = async (
+  trackId: string,
+): Promise<SpotifyTrack> => {
   const embedResponse = await fetch(`${EMBED_URL}${trackId}`, {
     headers: { 'User-Agent': USER_AGENT },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -200,123 +195,4 @@ const fetchPublicTrack = async (trackId: string): Promise<SpotifyTrack> => {
     artists: musicians.length > 0 ? musicians : fallbackArtists,
     durationSeconds: parseSeconds(readMetaTag(html, 'music:duration')),
   };
-};
-
-let tokenCache: { key: string; token: string; expiresAt: number } | null = null;
-
-const getAccessToken = async (
-  clientId: string,
-  clientSecret: string,
-): Promise<string> => {
-  const key = `${clientId}:${clientSecret}`;
-
-  if (
-    tokenCache &&
-    tokenCache.key === key &&
-    Date.now() < tokenCache.expiresAt - TOKEN_REFRESH_MARGIN_MS
-  ) {
-    return tokenCache.token;
-  }
-
-  const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString(
-    'base64',
-  );
-
-  const response = await fetch(TOKEN_URL, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Basic ${credentials}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: 'grant_type=client_credentials',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    throw new Error(`Spotify authorization failed (${response.status})`);
-  }
-
-  const data = asJsonObject(await response.json());
-  const token = asString(data?.access_token);
-
-  if (!token) throw new Error('Spotify authorization returned no token');
-
-  tokenCache = {
-    key,
-    token,
-    expiresAt: Date.now() + secondsToMs(asNumber(data?.expires_in) ?? 3600),
-  };
-
-  return token;
-};
-
-const fetchApiTrack = async (
-  trackId: string,
-  clientId: string,
-  clientSecret: string,
-): Promise<SpotifyTrack> => {
-  const token = await getAccessToken(clientId, clientSecret);
-
-  const response = await fetch(
-    `${API_URL}/tracks/${encodeURIComponent(trackId)}`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    },
-  );
-
-  if (response.status === 404) {
-    throw new SpotifyTrackNotFoundError('Spotify track not found');
-  }
-
-  if (!response.ok) {
-    throw new Error(`Spotify API request failed (${response.status})`);
-  }
-
-  const data = asJsonObject(await response.json());
-  const title = asString(data?.name);
-
-  if (!title) {
-    throw new SpotifyTrackNotFoundError('Spotify track has no title');
-  }
-
-  const artists = asArray(data?.artists)
-    .map((artist) => asString(asJsonObject(artist)?.name) ?? '')
-    .filter(Boolean);
-
-  const durationMs = asNumber(data?.duration_ms);
-
-  return {
-    id: trackId,
-    title,
-    artists,
-    durationSeconds: durationMs ? Math.round(durationMs / 1000) : undefined,
-  };
-};
-
-/**
- * Credentials are optional: the official Web API is used when they are
- * configured, otherwise the public track page is parsed.
- */
-export const fetchSpotifyTrack = async (
-  trackId: string,
-  config: TwitchSongRequestsConfig,
-): Promise<SpotifyTrack> => {
-  const clientId = config.spotifyClientId.trim();
-  const clientSecret = await decryptSecret(config.spotifyClientSecret);
-
-  if (clientId && clientSecret) {
-    try {
-      return await fetchApiTrack(trackId, clientId, clientSecret);
-    } catch (error) {
-      if (error instanceof SpotifyTrackNotFoundError) throw error;
-
-      log(
-        'Spotify Web API failed, falling back to the public page:',
-        errorMessage(error),
-      );
-    }
-  }
-
-  return await fetchPublicTrack(trackId);
 };

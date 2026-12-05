@@ -59,10 +59,6 @@ export interface TwitchSongRequestsConfig {
   anonymousChannel: string;
   /** Twitch application client id (public). */
   clientId: string;
-  /** Spotify application client id (public). */
-  spotifyClientId: string;
-  /** Spotify Client Secret, encrypted with safeStorage when available. */
-  spotifyClientSecret: string;
   /** Resolve Spotify links to a YouTube Music search. */
   spotifyEnabled: boolean;
   /** OAuth access token, encrypted with safeStorage when available. */
@@ -123,8 +119,6 @@ export const defaultConfig: TwitchSongRequestsConfig = {
   anonymousMode: false,
   anonymousChannel: '',
   clientId: '',
-  spotifyClientId: '',
-  spotifyClientSecret: '',
   spotifyEnabled: true,
   accessToken: '',
   refreshToken: '',

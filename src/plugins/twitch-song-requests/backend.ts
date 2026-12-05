@@ -214,7 +214,6 @@ const SECRET_FIELDS = [
   'refreshToken',
   'botAccessToken',
   'botRefreshToken',
-  'spotifyClientSecret',
 ] as const;
 
 /**

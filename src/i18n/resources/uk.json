@@ -1009,9 +1009,8 @@
         "error-title": "Замовлення пісень Twitch",
         "spotify-help": {
           "close": "Закрити",
-          "detail": "Spotify-посилання працюють без ключів: плагін читає публічну сторінку треку.\n\nЗа бажанням можна додати облікові дані власного застосунку Spotify для офіційного Web API.\n1. Відкрийте панель розробника Spotify і створіть застосунок.\n2. Додайте redirect URI http://127.0.0.1:8888/callback.\n3. Залиште вибраним лише Web API.\n4. У Settings застосунку скопіюйте Client ID і Client Secret.\n5. Вставте їх у Spotify → Вказати Spotify Client ID / Client Secret.",
+          "detail": "Spotify-посилання працюють без жодних ключів: плагін читає публічну сторінку треку (назву, виконавців і тривалість) і шукає його в YouTube Music.\n\nПідтримуються open.spotify.com/track/…, spotify:track:… і короткі посилання spotify.link/….\n\nЯкщо Spotify змінить формат сторінки, обробка посилань може перестати працювати до оновлення плагіна.",
           "message": "Spotify-посилання працюють без ключів.",
-          "open": "Відкрити панель Spotify",
           "title": "Налаштування Spotify"
         },
         "twitch-help": {
@@ -1100,7 +1099,6 @@
         "now-playing-command": "Команда поточного треку…",
         "next-command": "Команда наступного треку…",
         "clear-queue-command": "Команда очищення черги…",
-        "open-spotify-apps": "Створити/керувати застосунками Spotify",
         "pause-command": "Команда паузи…",
         "play-command": "Команда відтворення…",
         "prefix": "Префікс команд…",
@@ -1120,10 +1118,7 @@
         "skip-threshold": "Поріг голосів для скіпу…",
         "spotify": "Spotify",
         "spotify-enable": "Увімкнути Spotify-посилання",
-        "spotify-clear": "Видалити облікові дані Spotify",
-        "spotify-client-id": "Вказати Spotify Client ID…",
-        "spotify-client-secret": "Вказати Spotify Client Secret…",
-        "spotify-help": "Як налаштувати Spotify…",
+        "spotify-help": "Як працюють Spotify-посилання…",
         "status": "Показати стан підключення",
         "twitch-help": "Як налаштувати Twitch…",
         "volume-command": "Команда гучності…"
@@ -1214,14 +1209,6 @@
           "label": "Кількість голосів для скіпу",
           "title": "Поріг голосів для скіпу"
         },
-        "spotify-client-id": {
-          "label": "Необов'язково: Client ID з панелі розробника Spotify.",
-          "title": "Spotify Client ID"
-        },
-        "spotify-client-secret": {
-          "label": "Необов'язково: Client Secret з панелі розробника Spotify.",
-          "title": "Spotify Client Secret"
-        },
         "volume-command": {
           "label": "Назви команд через кому",
           "title": "Команда гучності"
@@ -1241,12 +1228,11 @@
         "not-connected": "Не підключено",
         "requests": "Відстежуваних замовлень",
         "spotify": "Spotify",
-        "spotify-configured": "Облікові дані задано",
         "spotify-disabled": "Вимкнено",
-        "spotify-not-configured": "Без облікових даних",
         "title": "Замовлення пісень Twitch",
         "unavailable": "Недоступно в анонімному режимі",
-        "waiting": "У черзі обробки"
+        "waiting": "У черзі обробки",
+        "spotify-enabled": "Увімкнено"
       },
       "token": {
         "error-message": "Twitch відхилив цей токен. Переконайтеся, що він має scopes chat:read, chat:edit, channel:read:redemptions і channel:manage:redemptions.",

@@ -86,7 +86,7 @@ const searchYtMusic = async (query: string): Promise<ResolvedSong[]> => {
  * "artist title" against the YouTube Music search.
  */
 const resolveSpotifySong = async (trackId: string): Promise<ResolvedSong> => {
-  const track = await fetchSpotifyTrack(trackId, state.config);
+  const track = await fetchSpotifyTrack(trackId);
   const query = [...track.artists, track.title].filter(Boolean).join(' ');
   const results = await searchYtMusic(query);
   const match = results[0];

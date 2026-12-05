@@ -453,11 +453,9 @@ const showStatus = async (ctx: MenuContext<Config>): Promise<void> => {
     `${t(key('status.requests'))}: ${status.requests}`,
     `${t(key('status.waiting'))}: ${status.waiting}`,
     `${t(key('status.spotify'))}: ${
-      !current.spotifyEnabled
-        ? t(key('status.spotify-disabled'))
-        : current.spotifyClientId
-          ? t(key('status.spotify-configured'))
-          : t(key('status.spotify-not-configured'))
+      current.spotifyEnabled
+        ? t(key('status.spotify-enabled'))
+        : t(key('status.spotify-disabled'))
     }`,
     `${t(key('status.current-song'))}: ${
       status.currentSong
@@ -502,26 +500,15 @@ const showTwitchHelp = async (ctx: MenuContext<Config>): Promise<void> => {
 };
 
 const showSpotifyHelp = async (ctx: MenuContext<Config>): Promise<void> => {
-  const { response } = await dialog.showMessageBox(ctx.window, {
+  await dialog.showMessageBox(ctx.window, {
     type: 'info',
     title: t(key('dialog.spotify-help.title')),
     message: t(key('dialog.spotify-help.message')),
     detail: wrapDialogText(t(key('dialog.spotify-help.detail'))),
-    buttons: [
-      t(key('dialog.spotify-help.open')),
-      t(key('dialog.spotify-help.close')),
-    ],
+    buttons: [t(key('dialog.spotify-help.close'))],
     defaultId: 0,
-    cancelId: 1,
+    cancelId: 0,
   });
-
-  if (response !== 0) return;
-
-  try {
-    await shell.openExternal('https://developer.spotify.com/dashboard');
-  } catch (error) {
-    dialog.showErrorBox(t(key('dialog.error-title')), errorMessage(error));
-  }
 };
 
 const resolveClientId = async (
@@ -1176,64 +1163,6 @@ const spotifyMenu = (
       label: t(key('menu.spotify-help')),
       click: async () => {
         await showSpotifyHelp(ctx);
-      },
-    },
-    { type: 'separator' },
-    {
-      label: t(key('menu.spotify-client-id')),
-      click: async () => {
-        const value = await askText(
-          ctx,
-          t(key('prompt.spotify-client-id.title')),
-          t(key('prompt.spotify-client-id.label')),
-          config.spotifyClientId,
-        );
-
-        if (value !== undefined) {
-          await apply(ctx, { spotifyClientId: value.trim() });
-        }
-      },
-    },
-    {
-      label: t(key('menu.spotify-client-secret')),
-      click: async () => {
-        const value = await askText(
-          ctx,
-          t(key('prompt.spotify-client-secret.title')),
-          t(key('prompt.spotify-client-secret.label')),
-          '',
-          { type: 'password' },
-        );
-
-        if (!value) return;
-
-        try {
-          await apply(ctx, {
-            spotifyClientSecret: await encryptSecret(value.trim()),
-          });
-        } catch (error) {
-          reportError('dialog.error-title', error);
-        }
-      },
-    },
-    {
-      label: t(key('menu.spotify-clear')),
-      click: async () => {
-        await apply(ctx, { spotifyClientId: '', spotifyClientSecret: '' });
-      },
-    },
-    { type: 'separator' },
-    {
-      label: t(key('menu.open-spotify-apps')),
-      click: () => {
-        shell
-          .openExternal('https://developer.spotify.com/dashboard')
-          .catch((error: unknown) => {
-            dialog.showErrorBox(
-              t(key('dialog.error-title')),
-              errorMessage(error),
-            );
-          });
       },
     },
   ],

@@ -1012,9 +1012,8 @@
         "error-title": "Twitch Song Requests",
         "spotify-help": {
           "close": "Close",
-          "detail": "Spotify links work without credentials: the plugin reads the public track page.\n\nOptional: add your own Spotify app credentials to use the official Web API.\n1. Open the Spotify developer dashboard and create an app.\n2. Add the redirect URI http://127.0.0.1:8888/callback.\n3. Keep only Web API selected.\n4. In the app Settings copy the Client ID and Client Secret.\n5. Paste them into Spotify → Set Spotify Client ID / Set Spotify Client Secret.",
+          "detail": "Spotify links work without any credentials: the plugin reads the public track page (name, artists and duration) and searches for it on YouTube Music.\n\nSupported: open.spotify.com/track/…, spotify:track:… and spotify.link/… short links.\n\nIf Spotify changes the page format, link handling may stop working until the plugin is updated.",
           "message": "Spotify links work without credentials.",
-          "open": "Open Spotify dashboard",
           "title": "Spotify setup"
         },
         "twitch-help": {
@@ -1103,7 +1102,6 @@
         "now-playing-command": "Now playing command…",
         "next-command": "Next track command…",
         "clear-queue-command": "Clear queue command…",
-        "open-spotify-apps": "Create/manage Spotify apps",
         "pause-command": "Pause command…",
         "play-command": "Play command…",
         "prefix": "Command prefix…",
@@ -1123,10 +1121,7 @@
         "skip-threshold": "Vote skip threshold…",
         "spotify": "Spotify",
         "spotify-enable": "Enable Spotify links",
-        "spotify-clear": "Remove Spotify credentials",
-        "spotify-client-id": "Set Spotify Client ID…",
-        "spotify-client-secret": "Set Spotify Client Secret…",
-        "spotify-help": "How to set up Spotify…",
+        "spotify-help": "How Spotify links work…",
         "status": "Show connection status",
         "twitch-help": "How to set up Twitch…",
         "volume-command": "Volume command…"
@@ -1217,14 +1212,6 @@
           "label": "Number of votes needed to skip",
           "title": "Vote skip threshold"
         },
-        "spotify-client-id": {
-          "label": "Optional: Client ID from the Spotify developer dashboard.",
-          "title": "Spotify Client ID"
-        },
-        "spotify-client-secret": {
-          "label": "Optional: Client Secret from the Spotify developer dashboard.",
-          "title": "Spotify Client Secret"
-        },
         "volume-command": {
           "label": "Command names separated by commas",
           "title": "Volume command"
@@ -1244,12 +1231,11 @@
         "not-connected": "Not connected",
         "requests": "Tracked requests",
         "spotify": "Spotify",
-        "spotify-configured": "Credentials set",
         "spotify-disabled": "Disabled",
-        "spotify-not-configured": "No credentials",
         "title": "Twitch Song Requests",
         "unavailable": "Unavailable in anonymous mode",
-        "waiting": "Waiting requests"
+        "waiting": "Waiting requests",
+        "spotify-enabled": "Enabled"
       },
       "token": {
         "error-message": "Twitch rejected this token. Make sure it has the chat:read, chat:edit, channel:read:redemptions and channel:manage:redemptions scopes.",
