@@ -24,6 +24,7 @@ import {
 } from './twitch/api';
 import {
   errorMessage,
+  key,
   normaliseChannel,
   parseCommandRoles,
   secondsToMs,
@@ -39,8 +40,6 @@ import type { MenuTemplate } from '@/menu';
 import type { MenuContext } from '@/types/contexts';
 
 type Config = TwitchSongRequestsConfig;
-
-const key = (path: string): string => `plugins.twitch-song-requests.${path}`;
 
 const askText = async (
   ctx: MenuContext<Config>,

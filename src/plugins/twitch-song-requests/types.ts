@@ -1,3 +1,5 @@
+import type { ResolvedSong } from './search';
+
 export type RequestSource = 'chat' | 'channel_points';
 
 export type CommandRole =
@@ -198,3 +200,17 @@ export interface CurrentSong {
   author?: string;
   lengthSeconds?: number;
 }
+
+export interface RequestFailure {
+  ok: false;
+  message: string;
+}
+
+export interface RequestSuccess {
+  ok: true;
+  message: string;
+  song: ResolvedSong;
+  position: number;
+}
+
+export type AddRequestResult = RequestFailure | RequestSuccess;

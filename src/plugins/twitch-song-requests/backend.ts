@@ -3,19 +3,14 @@ import { ipcMain, type IpcMainEvent } from 'electron';
 import { t } from '@/i18n';
 
 import { findBlockedEntry, parseBlocklist } from './blocklist';
-import {
-  isOwnChatMessage,
-  LINK_PATTERN,
-  reply,
-  sayInChat,
-  withMention,
-} from './chat';
+import { isOwnChatMessage, LINK_PATTERN, reply, sayInChat } from './chat';
 import {
   activeChannel,
   createConnection,
   deleteChatMessage,
 } from './connection';
 import { isFollower, resetFollowerCache } from './followers';
+import { createRedemptionHandler } from './redemptions';
 import {
   RequestQueue,
   type EnqueueOutcome,
@@ -35,11 +30,13 @@ import {
 } from './spotify';
 import { resetState, state } from './state';
 import {
+  type AddRequestResult,
   type CommandAccess,
   type CommandAccessConfig,
   type CommandRole,
   type CurrentSong,
   type QueueEntry,
+  type RequestFailure,
   type RequestSource,
   type SongRequest,
   type TwitchSongRequestsConfig,
@@ -53,6 +50,7 @@ import {
   formatDuration,
   getPath,
   isCommandRole,
+  key,
   log,
   parseCommandRoles,
   sleep,
@@ -61,13 +59,11 @@ import {
 } from './utils';
 
 import type { TwitchIdentity } from './twitch/api';
-import type { ChannelPointRedemption, EventSubStatus } from './twitch/eventsub';
+import type { EventSubStatus } from './twitch/eventsub';
 import type { ChatMessage, IrcStatus } from './twitch/irc';
 import type { BackendContext } from '@/types/contexts';
 
 type Config = TwitchSongRequestsConfig;
-
-const key = (path: string): string => `plugins.twitch-song-requests.${path}`;
 
 /** Command settings accept several names separated by commas. */
 const commandNames = (value: string): string[] =>
@@ -78,20 +74,6 @@ const commandNames = (value: string): string[] =>
 
 const primaryCommandName = (value: string, fallback: string): string =>
   commandNames(value)[0] ?? fallback;
-
-interface RequestFailure {
-  ok: false;
-  message: string;
-}
-
-interface RequestSuccess {
-  ok: true;
-  message: string;
-  song: ResolvedSong;
-  position: number;
-}
-
-type AddRequestResult = RequestFailure | RequestSuccess;
 
 interface RequestJob extends QueuedRequestJob {
   userLogin: string;
@@ -112,25 +94,6 @@ export interface ConnectionStatus {
   waiting: number;
   currentSong: CurrentSong | null;
 }
-
-/** EventSub is at-least-once, so redemptions must be handled once. */
-const HANDLED_REDEMPTION_TTL_MS = 10 * 60_000;
-const handledRedemptions = new Map<string, number>();
-
-const isDuplicateRedemption = (id: string): boolean => {
-  const now = Date.now();
-
-  for (const [redemptionId, at] of handledRedemptions) {
-    if (now - at >= HANDLED_REDEMPTION_TTL_MS) {
-      handledRedemptions.delete(redemptionId);
-    }
-  }
-
-  if (handledRedemptions.has(id)) return true;
-
-  handledRedemptions.set(id, now);
-  return false;
-};
 
 /**
  * Serializes queue mutations so two simultaneous requests cannot both think
@@ -1197,110 +1160,7 @@ const handleRemove = async (
     });
   });
 
-const fulfillRedemption = async (
-  redemption: ChannelPointRedemption,
-): Promise<void> => {
-  if (!state.config.channelPointsFulfill || !state.api) return;
-
-  const scopes = state.api.getIdentity()?.scopes ?? [];
-  if (!scopes.includes('channel:manage:redemptions')) return;
-
-  try {
-    await state.api.updateRedemptionStatus(
-      redemption.broadcasterUserId,
-      redemption.rewardId,
-      redemption.id,
-      'FULFILLED',
-    );
-  } catch (error) {
-    warn('Failed to fulfill channel point redemption:', errorMessage(error));
-  }
-};
-
-const cancelRedemption = async (
-  redemption: ChannelPointRedemption,
-): Promise<void> => {
-  if (!state.config.channelPointsCancelOnFailure || !state.api) return;
-
-  const scopes = state.api.getIdentity()?.scopes ?? [];
-  if (!scopes.includes('channel:manage:redemptions')) return;
-
-  try {
-    await state.api.updateRedemptionStatus(
-      redemption.broadcasterUserId,
-      redemption.rewardId,
-      redemption.id,
-      'CANCELED',
-    );
-  } catch (error) {
-    warn('Failed to cancel channel point redemption:', errorMessage(error));
-  }
-};
-
-const handleRedemption = async (
-  redemption: ChannelPointRedemption,
-): Promise<void> => {
-  if (!state.config.channelPointsEnabled) return;
-
-  const expectedTitle = state.config.channelPointsRewardTitle
-    .trim()
-    .toLowerCase();
-  if (!expectedTitle) return;
-
-  if (redemption.rewardTitle.trim().toLowerCase() !== expectedTitle) {
-    return;
-  }
-
-  if (isDuplicateRedemption(redemption.id)) return;
-
-  const query = redemption.userInput.trim();
-  if (!query) {
-    if (state.config.announceInChat) {
-      sayInChat(
-        withMention(
-          redemption.userName,
-          t(key('chat.reward-needs-song'), { user: redemption.userName }),
-        ),
-      );
-    }
-    await cancelRedemption(redemption);
-    return;
-  }
-
-  const outcome = enqueueRequest(
-    redemption.userLogin,
-    redemption.userName,
-    query,
-    'channel_points',
-    { key: `redemption:${redemption.id}` },
-  );
-
-  if (!outcome.queued) {
-    if (state.config.announceInChat) {
-      sayInChat(withMention(redemption.userName, t(key('chat.busy'))));
-    }
-    await cancelRedemption(redemption);
-    return;
-  }
-
-  const result = await outcome.done;
-
-  // Dropped by a queue reset, so the viewer gets their points back.
-  if (!result) {
-    await cancelRedemption(redemption);
-    return;
-  }
-
-  if (state.config.announceInChat) {
-    sayInChat(withMention(redemption.userName, result.message));
-  }
-
-  if (result.ok) {
-    await fulfillRedemption(redemption);
-  } else {
-    await cancelRedemption(redemption);
-  }
-};
+const handleRedemption = createRedemptionHandler(enqueueRequest);
 
 /** Removes only requested songs, leaving the streamer's own queue intact. */
 const clearRequestQueue = async (): Promise<void> => {

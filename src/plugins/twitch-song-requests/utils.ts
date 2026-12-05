@@ -2,6 +2,10 @@ import type { CommandRole } from './types';
 
 export type JsonObject = Record<string, unknown>;
 
+/** Builds a full i18n key for this plugin. */
+export const key = (path: string): string =>
+  `plugins.twitch-song-requests.${path}`;
+
 const COMMAND_ROLES = new Set<CommandRole>([
   'everyone',
   'follower',
