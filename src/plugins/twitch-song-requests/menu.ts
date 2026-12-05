@@ -1174,23 +1174,22 @@ const otherMenu = (
 ): MenuItemConstructorOptions => ({
   label: t(key('menu.other')),
   submenu: [
+    blocklistSection(ctx, config),
+    behaviorMenu(ctx, config),
+    spotifyMenu(ctx, config),
+    { type: 'separator' },
     {
       label: t(key('menu.status')),
       click: async () => {
         await showStatus(ctx);
       },
     },
-    behaviorMenu(ctx, config),
-    spotifyMenu(ctx, config),
-    { type: 'separator' },
     {
       label: t(key('menu.reconnect')),
       click: async () => {
         await reconnectTwitch();
       },
     },
-    { type: 'separator' },
-    blocklistSection(ctx, config),
   ],
 });
 
@@ -1202,8 +1201,8 @@ export const onMenu = async (
   return [
     connectionMenu(ctx, config),
     commandsMenu(ctx, config),
-    limitsMenu(ctx, config),
     channelPointsMenu(ctx, config),
+    limitsMenu(ctx, config),
     otherMenu(ctx, config),
   ];
 };
