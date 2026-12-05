@@ -1101,6 +1101,7 @@
         "max-queue": "Max queue length…",
         "now-playing-command": "Now playing command…",
         "next-command": "Next track command…",
+        "other": "Other settings",
         "clear-queue-command": "Clear queue command…",
         "pause-command": "Pause command…",
         "play-command": "Play command…",

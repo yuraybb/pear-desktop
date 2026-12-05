@@ -1168,24 +1168,19 @@ const spotifyMenu = (
   ],
 });
 
-export const onMenu = async (
+const otherMenu = (
   ctx: MenuContext<Config>,
-): Promise<MenuTemplate> => {
-  const config = await ctx.getConfig();
-
-  return [
+  config: Config,
+): MenuItemConstructorOptions => ({
+  label: t(key('menu.other')),
+  submenu: [
     {
       label: t(key('menu.status')),
       click: async () => {
         await showStatus(ctx);
       },
     },
-    connectionMenu(ctx, config),
-    commandsMenu(ctx, config),
-    limitsMenu(ctx, config),
     behaviorMenu(ctx, config),
-    blocklistSection(ctx, config),
-    channelPointsMenu(ctx, config),
     spotifyMenu(ctx, config),
     { type: 'separator' },
     {
@@ -1194,5 +1189,21 @@ export const onMenu = async (
         await reconnectTwitch();
       },
     },
+    { type: 'separator' },
+    blocklistSection(ctx, config),
+  ],
+});
+
+export const onMenu = async (
+  ctx: MenuContext<Config>,
+): Promise<MenuTemplate> => {
+  const config = await ctx.getConfig();
+
+  return [
+    connectionMenu(ctx, config),
+    commandsMenu(ctx, config),
+    limitsMenu(ctx, config),
+    channelPointsMenu(ctx, config),
+    otherMenu(ctx, config),
   ];
 };
