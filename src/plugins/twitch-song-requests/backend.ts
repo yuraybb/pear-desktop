@@ -11,6 +11,12 @@ import {
   withMention,
 } from './chat';
 import {
+  activeChannel,
+  createConnection,
+  deleteChatMessage,
+} from './connection';
+import { isFollower, resetFollowerCache } from './followers';
+import {
   RequestQueue,
   type EnqueueOutcome,
   type QueuedRequestJob,
@@ -28,17 +34,6 @@ import {
   SpotifyTrackNotFoundError,
 } from './spotify';
 import { resetState, state } from './state';
-import { TwitchApi, type TwitchIdentity } from './twitch/api';
-import {
-  TwitchEventSubClient,
-  type ChannelPointRedemption,
-  type EventSubStatus,
-} from './twitch/eventsub';
-import {
-  TwitchIrcClient,
-  type ChatMessage,
-  type IrcStatus,
-} from './twitch/irc';
 import {
   type CommandAccess,
   type CommandAccessConfig,
@@ -59,13 +54,15 @@ import {
   getPath,
   isCommandRole,
   log,
-  normaliseChannel,
   parseCommandRoles,
   sleep,
   textOf,
   warn,
 } from './utils';
 
+import type { TwitchIdentity } from './twitch/api';
+import type { ChannelPointRedemption, EventSubStatus } from './twitch/eventsub';
+import type { ChatMessage, IrcStatus } from './twitch/irc';
 import type { BackendContext } from '@/types/contexts';
 
 type Config = TwitchSongRequestsConfig;
@@ -81,15 +78,6 @@ const commandNames = (value: string): string[] =>
 
 const primaryCommandName = (value: string, fallback: string): string =>
   commandNames(value)[0] ?? fallback;
-
-/**
- * Channel used for the current mode: the anonymous mode has its own channel
- * setting, so signing in with Twitch never picks up the anonymous one.
- */
-const activeChannel = (source: Config = state.config): string =>
-  normaliseChannel(
-    source.anonymousMode ? source.anonymousChannel : source.channel,
-  );
 
 interface RequestFailure {
   ok: false;
@@ -223,47 +211,6 @@ const syncRendererRequests = (): void => {
   );
 };
 
-/**
- * Deletes a chat message through the Helix moderation endpoint. Twitch no
- * longer supports the `/delete` chat command, and the account must be the
- * broadcaster or a moderator with the `moderator:manage:chat_messages` scope.
- */
-const deleteChatMessage = async (
-  messageId: string | undefined,
-): Promise<void> => {
-  const id = (messageId ?? '').replace(/[^A-Za-z0-9-]/g, '');
-  if (!id) return;
-
-  const channel = activeChannel();
-  if (!channel) return;
-
-  const accounts = [state.api, state.botApi].filter(
-    (client): client is TwitchApi => client !== null,
-  );
-
-  if (accounts.length === 0) {
-    log('Chat message with a link was not deleted (no account signed in):', id);
-    return;
-  }
-
-  // Try the streamer account first, then the bot account (when it is a mod).
-  const errors: string[] = [];
-  for (const account of accounts) {
-    try {
-      await account.deleteChatMessage(id, channel);
-      log('Deleted a chat message with a link:', id);
-      return;
-    } catch (error) {
-      errors.push(errorMessage(error));
-    }
-  }
-
-  warn(
-    'Failed to delete a chat message with a link (the account must be the broadcaster or a moderator):',
-    errors.join(' | '),
-  );
-};
-
 /** IPC from the music page only; sub-frames and non-http documents are ignored. */
 const isTrustedSender = (event: IpcMainEvent): boolean => {
   const frame = event.senderFrame;
@@ -388,240 +335,6 @@ const onRequestsReady = (event: IpcMainEvent): void => {
   if (!isTrustedSender(event)) return;
 
   syncRendererRequests();
-};
-
-const connect = async (): Promise<void> => {
-  const generation = (state.connectGeneration += 1);
-  const snapshot = state.config;
-
-  followerCache.clear();
-  state.followerScopeWarned = false;
-
-  const channel = activeChannel(snapshot);
-  if (!channel) {
-    disconnect();
-    log('Twitch channel is not configured');
-    return;
-  }
-
-  const apiClient = snapshot.anonymousMode
-    ? null
-    : new TwitchApi(
-        () => state.config,
-        async (patch) => {
-          await state.context?.setConfig(patch);
-          state.config = { ...state.config, ...patch };
-        },
-      );
-
-  const token = apiClient ? await apiClient.getAccessToken() : null;
-  const identity = token && apiClient ? await apiClient.validate() : null;
-
-  if (generation !== state.connectGeneration) return;
-
-  if (!snapshot.anonymousMode && !identity) {
-    disconnect();
-    log('Twitch account is not connected');
-    return;
-  }
-
-  if (token && !identity) {
-    warn('Twitch token is invalid or expired; chat will be read-only');
-  }
-
-  if (identity && !identity.scopes.includes('moderator:manage:chat_messages')) {
-    warn(
-      'Twitch token is missing the moderator:manage:chat_messages scope; sign in again to enable link removal',
-    );
-  }
-
-  if (identity && identity.login.toLowerCase() !== channel) {
-    log(
-      `Signed in as ${identity.login}, but channel #${channel} belongs to someone else`,
-    );
-  }
-
-  const ircClient = new TwitchIrcClient({
-    channel,
-    username: identity?.login,
-    token: identity ? (token ?? undefined) : undefined,
-    onMessage: (message) => {
-      if (
-        state.config.removeLinks &&
-        !state.config.anonymousMode &&
-        !isOwnChatMessage(message.message) &&
-        LINK_PATTERN.test(message.message)
-      ) {
-        deleteChatMessage(message.id).catch((error) => {
-          warn(
-            'Failed to delete a chat message with a link:',
-            errorMessage(error),
-          );
-        });
-      }
-
-      handleChatMessage(message).catch((error) => {
-        warn('Failed to handle chat message:', errorMessage(error));
-      });
-    },
-    onStatus: (status, detail) => {
-      state.chatStatus = status;
-      if (detail) warn(`Twitch chat ${status}: ${detail}`);
-    },
-  });
-
-  let botApiClient: TwitchApi | null = null;
-  let botIrcClient: TwitchIrcClient | null = null;
-  let resolvedBotIdentity: TwitchIdentity | null = null;
-
-  if (!snapshot.anonymousMode) {
-    const client = new TwitchApi(
-      () => state.config,
-      async (patch) => {
-        await state.context?.setConfig(patch);
-        state.config = { ...state.config, ...patch };
-      },
-      'bot',
-    );
-
-    const botToken = await client.getAccessToken();
-    const botIdentityResult = botToken ? await client.validate() : null;
-
-    if (generation !== state.connectGeneration) return;
-
-    // Two IRC connections under the same nick would kick each other.
-    if (
-      botIdentityResult &&
-      identity &&
-      botIdentityResult.login.toLowerCase() === identity.login.toLowerCase()
-    ) {
-      warn(
-        'Bot account matches the streamer account; using the streamer account',
-      );
-    } else if (botIdentityResult && botToken) {
-      botApiClient = client;
-      resolvedBotIdentity = botIdentityResult;
-      botIrcClient = new TwitchIrcClient({
-        channel,
-        username: botIdentityResult.login,
-        token: botToken,
-        // The bot only writes: chat is read by the streamer account.
-        onMessage: () => {},
-        onStatus: (status, detail) => {
-          state.botChatStatus = status;
-          if (detail) warn(`Twitch bot chat ${status}: ${detail}`);
-        },
-      });
-    }
-  }
-
-  let eventSubChannelId: string | null = null;
-  let eventSubError = false;
-
-  if (snapshot.channelPointsEnabled) {
-    const rewardTitle = snapshot.channelPointsRewardTitle.trim();
-
-    if (snapshot.anonymousMode || !identity || !apiClient) {
-      eventSubError = !snapshot.anonymousMode;
-    } else if (!rewardTitle) {
-      eventSubError = true;
-      warn('Channel points need a reward title');
-    } else {
-      try {
-        const broadcaster = await apiClient.getUserByLogin(channel);
-
-        if (generation !== state.connectGeneration) return;
-
-        if (broadcaster) {
-          // Redemption scopes only cover the broadcaster's own channel, so a
-          // subscription for another channel would be rejected by Twitch.
-          if (broadcaster.id === identity.userId) {
-            eventSubChannelId = broadcaster.id;
-          } else {
-            eventSubError = true;
-            warn(
-              'Channel points are available only on the signed-in account own channel',
-            );
-          }
-        } else {
-          eventSubError = true;
-          warn(`Twitch channel not found: ${channel}`);
-        }
-      } catch (error) {
-        eventSubError = true;
-        warn('Failed to resolve the Twitch channel:', errorMessage(error));
-      }
-    }
-  }
-
-  if (generation !== state.connectGeneration) return;
-
-  // No awaits after this point: the new clients replace the old ones at once.
-  disconnect();
-
-  state.api = apiClient;
-  state.botApi = botApiClient;
-  state.botIdentity = resolvedBotIdentity;
-  state.botChatStatus = resolvedBotIdentity ? 'connecting' : 'disconnected';
-
-  state.irc = ircClient;
-  state.irc.connect();
-
-  if (botIrcClient) {
-    state.botIrc = botIrcClient;
-    state.botIrc.connect();
-  }
-
-  if (eventSubChannelId && apiClient) {
-    const client = new TwitchEventSubClient(
-      apiClient,
-      (redemption) => {
-        handleRedemption(redemption).catch((error) => {
-          warn('Failed to handle redemption:', errorMessage(error));
-        });
-      },
-      (status, detail) => {
-        if (state.eventSub !== client) return;
-        state.eventSubStatus = status;
-        if (detail) warn(`Twitch EventSub ${status}: ${detail}`);
-      },
-    );
-
-    state.eventSub = client;
-    client.connect(eventSubChannelId).catch((error) => {
-      if (state.eventSub !== client) return;
-      state.eventSubStatus = 'error';
-      warn('Failed to connect to Twitch EventSub:', errorMessage(error));
-    });
-  } else if (snapshot.channelPointsEnabled) {
-    state.eventSubStatus = eventSubError ? 'error' : 'disconnected';
-    log(
-      snapshot.anonymousMode
-        ? 'Channel points are unavailable in anonymous mode'
-        : 'Channel points require a valid Twitch account and reward title',
-    );
-  }
-};
-
-const disconnect = (): void => {
-  // Waiting requests belong to the connection that is going away.
-  songRequestQueue.cancelAll();
-
-  state.irc?.disconnect();
-  state.irc = null;
-
-  state.botIrc?.disconnect();
-  state.botIrc = null;
-
-  state.eventSub?.disconnect();
-  state.eventSub = null;
-
-  state.api = null;
-  state.botApi = null;
-  state.botIdentity = null;
-  state.chatStatus = 'disconnected';
-  state.botChatStatus = 'disconnected';
-  state.eventSubStatus = 'disconnected';
 };
 
 const requestQueue = async (): Promise<unknown> => {
@@ -942,53 +655,6 @@ const removePlayerQueueCopies = async (videoId: string): Promise<void> => {
 
 const isPrivileged = (message: ChatMessage): boolean =>
   message.isBroadcaster || message.isMod;
-
-const FOLLOWER_CACHE_TTL_MS = 5 * 60_000;
-const FOLLOWER_CACHE_MAX = 5000;
-const followerCache = new Map<string, { value: boolean; at: number }>();
-
-const pruneFollowerCache = (): void => {
-  if (followerCache.size < FOLLOWER_CACHE_MAX) return;
-
-  const now = Date.now();
-  for (const [userId, entry] of followerCache) {
-    if (now - entry.at >= FOLLOWER_CACHE_TTL_MS) followerCache.delete(userId);
-  }
-
-  if (followerCache.size >= FOLLOWER_CACHE_MAX) followerCache.clear();
-};
-
-const isFollower = async (message: ChatMessage): Promise<boolean> => {
-  if (state.config.anonymousMode || !message.userId || !state.api) return false;
-
-  const cached = followerCache.get(message.userId);
-  if (cached && Date.now() - cached.at < FOLLOWER_CACHE_TTL_MS) {
-    return cached.value;
-  }
-
-  const scopes = state.api.getIdentity()?.scopes ?? [];
-  if (!scopes.includes('moderator:read:followers')) {
-    if (!state.followerScopeWarned) {
-      state.followerScopeWarned = true;
-      warn(
-        'Follower checks need the moderator:read:followers scope: log in again to enable them',
-      );
-    }
-    return false;
-  }
-
-  try {
-    const value = await state.api.isFollower(message.userId);
-    pruneFollowerCache();
-    followerCache.set(message.userId, { value, at: Date.now() });
-    return value;
-  } catch (error) {
-    warn('Follower check failed:', errorMessage(error));
-    pruneFollowerCache();
-    followerCache.set(message.userId, { value: false, at: Date.now() });
-    return false;
-  }
-};
 
 const resolveRole = async (
   message: ChatMessage,
@@ -1856,6 +1522,36 @@ const handleChatMessage = async (message: ChatMessage): Promise<void> => {
   await definition.run(message, argument);
 };
 
+const connection = createConnection({
+  onChatMessage: (message) => {
+    if (
+      state.config.removeLinks &&
+      !state.config.anonymousMode &&
+      !isOwnChatMessage(message.message) &&
+      LINK_PATTERN.test(message.message)
+    ) {
+      deleteChatMessage(message.id).catch((error) => {
+        warn(
+          'Failed to delete a chat message with a link:',
+          errorMessage(error),
+        );
+      });
+    }
+
+    handleChatMessage(message).catch((error) => {
+      warn('Failed to handle chat message:', errorMessage(error));
+    });
+  },
+  onRedemption: (redemption) => {
+    handleRedemption(redemption).catch((error) => {
+      warn('Failed to handle redemption:', errorMessage(error));
+    });
+  },
+  onDisconnect: () => {
+    songRequestQueue.cancelAll();
+  },
+});
+
 const SECRET_FIELDS = [
   'accessToken',
   'refreshToken',
@@ -1910,7 +1606,7 @@ export const start = async (ctx: BackendContext<Config>): Promise<void> => {
   ipcMain.on('twitch-sr:check-result', onCheckResult);
   ipcMain.on('twitch-sr:requests-ready', onRequestsReady);
 
-  await connect();
+  await connection.connect();
 };
 
 export const stop = (): void => {
@@ -1920,7 +1616,7 @@ export const stop = (): void => {
   ipcMain.removeListener('twitch-sr:requests-ready', onRequestsReady);
 
   state.queueCancel?.();
-  disconnect();
+  connection.disconnect();
   state.context?.ipc.send('twitch-sr:requests', []);
 
   for (const pending of state.pendingSearches.values()) {
@@ -1933,7 +1629,7 @@ export const stop = (): void => {
     pending.resolve(true);
   }
 
-  followerCache.clear();
+  resetFollowerCache();
   resetState();
 };
 
@@ -1956,12 +1652,12 @@ export const onConfigChange = async (newConfig: Config): Promise<void> => {
     previous.channelPointsEnabled !== newConfig.channelPointsEnabled;
 
   if (needsReconnect) {
-    await connect();
+    await connection.connect();
   }
 };
 
 export const reconnectTwitch = async (): Promise<void> => {
-  if (state.started) await connect();
+  if (state.started) await connection.connect();
 };
 
 export const getConnectionStatus = (): ConnectionStatus => ({
