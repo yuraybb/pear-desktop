@@ -511,6 +511,20 @@ const showSpotifyHelp = async (ctx: MenuContext<Config>): Promise<void> => {
   });
 };
 
+const CLIENT_ID_EDGE_CHARS = 3;
+
+/** Keeps the first and last characters so the stored id stays recognisable. */
+const maskClientId = (value: string): string => {
+  const trimmed = value.trim();
+  const edges = CLIENT_ID_EDGE_CHARS;
+
+  if (trimmed.length <= edges * 2) return '*'.repeat(trimmed.length);
+
+  const hiddenCount = trimmed.length - edges - edges;
+
+  return `${trimmed.slice(0, edges)}${'*'.repeat(hiddenCount)}${trimmed.slice(-edges)}`;
+};
+
 const resolveClientId = async (
   ctx: MenuContext<Config>,
   current: Config,
@@ -854,14 +868,21 @@ const accountSection = (
     {
       label: t(key('menu.client-id')),
       click: async () => {
+        const current = config.clientId.trim();
+        const masked = maskClientId(current);
         const value = await askText(
           ctx,
           t(key('prompt.client-id.title')),
           t(key('prompt.client-id.label')),
-          config.clientId,
+          masked,
         );
 
-        if (value !== undefined) await apply(ctx, { clientId: value });
+        if (value === undefined) return;
+        // The masked value is only a placeholder: keeping it must not overwrite
+        // the stored id with asterisks.
+        if (current && value === masked) return;
+
+        await apply(ctx, { clientId: value });
       },
     },
     ...(config.username
