@@ -163,8 +163,9 @@ const onCheckResult = (
   const message = asString(error);
   if (message) {
     warn('Playability check failed:', message);
-    // Fall back to the insert check in addToQueue instead of rejecting.
-    pending.resolve(true);
+    // A failed check means the track was never confirmed as playable, so treat
+    // it as unavailable instead of letting it into the player.
+    pending.resolve(false);
     return;
   }
 

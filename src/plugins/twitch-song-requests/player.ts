@@ -116,7 +116,7 @@ export const getQueueSnapshot = async (): Promise<QueueEntry[] | null> => {
  * YouTube Music silently drops videos that cannot be played (removed, blocked
  * in the region, paid). Resolving the id through the player before inserting it
  * rejects such requests instead of charging channel points for a song that
- * never starts.
+ * never starts. A check that errors or times out counts as unplayable too.
  */
 export const checkPlayable = async (videoId: string): Promise<boolean> => {
   const ctx = state.context;
@@ -127,8 +127,8 @@ export const checkPlayable = async (videoId: string): Promise<boolean> => {
 
     const timer = setTimeout(() => {
       state.pendingChecks.delete(requestId);
-      log('Playability check timed out, assuming playable:', videoId);
-      resolve(true);
+      log('Playability check timed out, rejecting:', videoId);
+      resolve(false);
     }, PLAYABILITY_TIMEOUT_MS);
 
     state.pendingChecks.set(requestId, { resolve, timer });
@@ -139,7 +139,7 @@ export const checkPlayable = async (videoId: string): Promise<boolean> => {
       clearTimeout(timer);
       state.pendingChecks.delete(requestId);
       warn('Playability check failed:', errorMessage(error));
-      resolve(true);
+      resolve(false);
     }
   });
 };

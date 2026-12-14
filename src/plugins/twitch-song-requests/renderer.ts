@@ -289,7 +289,10 @@ export const renderer = {
           if (!app || !store) throw new Error('Player is not ready');
 
           const items = await fetchQueueItems([videoId]);
-          ipc.send('twitch-sr:check-result', requestId, items.length > 0);
+          const found = items.some(
+            (item) => queueItemVideoId(item) === videoId,
+          );
+          ipc.send('twitch-sr:check-result', requestId, found);
         } catch (error) {
           ipc.send(
             'twitch-sr:check-result',
