@@ -1018,7 +1018,7 @@
         },
         "twitch-help": {
           "close": "Close",
-          "detail": "The plugin needs its own Twitch application Client ID.\n\n1. In the Twitch developer console, register a new application.\n2. OAuth Redirect URL: http://localhost.\n3. Category: Chat Bot.\n4. Client Type: Public.\n5. Copy the Client ID and use Twitch connection → Connect account → Set Client ID….\n6. Click Sign in with Twitch.",
+          "detail": "1. Come up with an application name.\n2. OAuth Redirect URL: http://localhost.\n3. Category: Chat Bot.\n4. Client Type: Public.\n5. Copy the Client ID and use Twitch connection → Connect account → Set Client ID….\n6. Click Sign in with Twitch.",
           "message": "The plugin needs its own Twitch app.",
           "open": "Open Twitch console",
           "title": "Twitch setup"
@@ -1112,7 +1112,7 @@
         "remove-command": "Remove command…",
         "remove-links": "Remove links in chat",
         "request-command": "Request command…",
-        "role-broadcaster": "Broadcaster only",
+        "role-broadcaster": "Broadcaster",
         "role-everyone": "Everyone",
         "role-follower": "Followers",
         "role-moderator": "Moderators",
