@@ -11,6 +11,8 @@ import {
 const TRACK_PAGE_URL = 'https://open.spotify.com/track/';
 const EMBED_URL = 'https://open.spotify.com/embed/track/';
 const REQUEST_TIMEOUT_MS = 10_000;
+const SHORT_LINK_TIMEOUT_MS = 5000;
+const MAX_REDIRECTS = 3;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 
 const TRACK_URL_PATTERN =
@@ -43,21 +45,56 @@ export const extractSpotifyTrackId = (value: string): string | undefined => {
 };
 
 /** Short `spotify.link` URLs reveal the track id only after a redirect. */
+const isTrustedRedirectTarget = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') return false;
+
+    return (
+      url.hostname === 'spotify.link' ||
+      url.hostname.endsWith('.spotify.link') ||
+      url.hostname === 'spotify.com' ||
+      url.hostname.endsWith('.spotify.com')
+    );
+  } catch {
+    return false;
+  }
+};
+
 export const resolveSpotifyTrackId = async (
   value: string,
 ): Promise<string | undefined> => {
   const direct = extractSpotifyTrackId(value);
   if (direct) return direct;
-  if (!SHORT_LINK_PATTERN.test(value.trim())) return undefined;
+
+  const trimmed = value.trim();
+  if (!SHORT_LINK_PATTERN.test(trimmed)) return undefined;
 
   try {
-    const response = await fetch(value.trim(), {
-      method: 'GET',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(5000),
-    });
+    let target = trimmed;
 
-    return extractSpotifyTrackId(response.url);
+    // Redirects are followed manually: `fetch` must never reach a host the
+    // short link points to, otherwise a crafted link could probe the local
+    // network (blind SSRF).
+    for (let hop = 0; hop < MAX_REDIRECTS; hop += 1) {
+      if (!isTrustedRedirectTarget(target)) return undefined;
+
+      const response = await fetch(target, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(SHORT_LINK_TIMEOUT_MS),
+      });
+
+      const location = response.headers.get('location');
+      if (!location) return undefined;
+
+      target = new URL(location, target).toString();
+
+      const trackId = extractSpotifyTrackId(target);
+      if (trackId) return trackId;
+    }
+
+    return undefined;
   } catch (error) {
     log('Failed to resolve Spotify short link:', errorMessage(error));
     return undefined;

@@ -538,6 +538,18 @@ interface DeviceLogin {
   tokens: TwitchTokens;
 }
 
+/** `shell.openExternal` must never follow a URL the page or API chose freely. */
+const isTrustedTwitchUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:') return false;
+
+    return url.hostname === 'twitch.tv' || url.hostname.endsWith('.twitch.tv');
+  } catch {
+    return false;
+  }
+};
+
 const openDeviceLogin = async (
   ctx: MenuContext<Config>,
   clientId: string,
@@ -545,6 +557,10 @@ const openDeviceLogin = async (
 ): Promise<DeviceLogin | null> => {
   try {
     const device = await requestDeviceCode(clientId, scopes);
+
+    if (!isTrustedTwitchUrl(device.verificationUri)) {
+      throw new Error('Twitch returned an unexpected verification URL');
+    }
 
     const result = await dialog.showMessageBox(ctx.window, {
       type: 'info',
