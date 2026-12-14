@@ -21,6 +21,21 @@ interface QueueFetchData {
   videoIds: string[];
 }
 
+interface PlayerProbeResult {
+  playabilityStatus?: { status?: string };
+  streamingData?: {
+    formats?: unknown[];
+    adaptiveFormats?: unknown[];
+  };
+}
+
+interface PlayerProbeData {
+  videoId: string;
+  contentCheckOk: boolean;
+  racyCheckOk: boolean;
+  playbackContext: { contentPlaybackContext: { html5Preference: string } };
+}
+
 const REQUEST_STYLE_ID = 'twitch-sr-queue-style';
 const REQUEST_CLASS = 'twitch-sr-requested';
 const PRIORITY_CLASS = 'twitch-sr-priority';
@@ -158,8 +173,8 @@ const ensureRequestStyle = (): void => {
 };
 
 /**
- * Resolves video ids through the player's queue endpoint. YouTube Music drops
- * videos it cannot play, so a matching queue item means the id is playable.
+ * Resolves video ids through the player's queue endpoint. A matching item means
+ * YouTube Music knows the id, which is necessary but not enough for playback.
  */
 const fetchQueueItems = async (
   videoIds: string[],
@@ -184,6 +199,38 @@ const fetchQueueItems = async (
   return (result.queueDatas ?? [])
     .map((entry) => entry.content)
     .filter((entry): entry is QueueItem => entry !== undefined);
+};
+
+/**
+ * The queue endpoint returns metadata for ids whose streams are unavailable, so
+ * the player response is checked too: it carries `playabilityStatus` and the
+ * formats the player would actually use. A video without streaming formats
+ * shows its duration but never starts, and leaves the player stuck.
+ */
+const hasPlayableStream = async (
+  app: YtMusicApp,
+  videoId: string,
+): Promise<boolean> => {
+  const result = await app.networkManager.fetch<
+    PlayerProbeResult,
+    PlayerProbeData
+  >('/player', {
+    videoId,
+    contentCheckOk: true,
+    racyCheckOk: true,
+    playbackContext: {
+      contentPlaybackContext: { html5Preference: 'HTML5_PREF_WANTS' },
+    },
+  });
+
+  if (result.playabilityStatus?.status !== 'OK') return false;
+
+  const streaming = result.streamingData;
+  const formats =
+    (streaming?.formats?.length ?? 0) +
+    (streaming?.adaptiveFormats?.length ?? 0);
+
+  return formats > 0;
 };
 
 /**
@@ -292,7 +339,17 @@ export const renderer = {
           const found = items.some(
             (item) => queueItemVideoId(item) === videoId,
           );
-          ipc.send('twitch-sr:check-result', requestId, found);
+          if (!found) {
+            ipc.send('twitch-sr:check-result', requestId, false);
+            return;
+          }
+
+          // Metadata exists for unavailable videos too: their player response
+          // reports a non-OK status and carries no streaming formats.
+          const playable = await hasPlayableStream(app, videoId).catch(
+            () => true,
+          );
+          ipc.send('twitch-sr:check-result', requestId, playable);
         } catch (error) {
           ipc.send(
             'twitch-sr:check-result',
