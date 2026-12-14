@@ -1,5 +1,10 @@
 import { deepmerge } from 'deepmerge-ts';
-import { type BrowserWindow, ipcMain } from 'electron';
+import {
+  type BrowserWindow,
+  type IpcMainEvent,
+  type IpcMainInvokeEvent,
+  ipcMain,
+} from 'electron';
 import { allPlugins, mainPlugins } from 'virtual:plugins';
 
 import * as config from '@/config';
@@ -8,6 +13,16 @@ import { LoggerPrefix, startPlugin, stopPlugin } from '@/utils';
 
 import type { BackendContext } from '@/types/contexts';
 import type { PluginConfig, PluginDef } from '@/types/plugins';
+
+/**
+ * Plugin IPC is reachable from any script running in the page, so only the app
+ * window's top frame may use it. Other windows and sub-frames are rejected.
+ */
+const isTrustedSender = (
+  event: IpcMainEvent | IpcMainInvokeEvent,
+  win: BrowserWindow,
+): boolean =>
+  event.sender === win.webContents && event.senderFrame?.parent === null;
 
 const loadedPluginMap: Record<
   string,
@@ -36,11 +51,17 @@ const createContext = (
       win.webContents.send(event, ...args);
     },
     handle: (event: string, listener: CallableFunction) => {
-      // oxlint-disable-next-line typescript/no-unsafe-return,typescript/no-unsafe-call
-      ipcMain.handle(event, (_, ...args: unknown[]) => listener(...args));
+      ipcMain.handle(event, (ipcEvent, ...args: unknown[]) => {
+        if (!isTrustedSender(ipcEvent, win)) return undefined;
+
+        // oxlint-disable-next-line typescript/no-unsafe-return,typescript/no-unsafe-call
+        return listener(...args);
+      });
     },
     on: (event: string, listener: CallableFunction) => {
-      ipcMain.on(event, (_, ...args: unknown[]) => {
+      ipcMain.on(event, (ipcEvent, ...args: unknown[]) => {
+        if (!isTrustedSender(ipcEvent, win)) return;
+
         // oxlint-disable-next-line typescript/no-unsafe-call
         listener(...args);
       });
@@ -90,7 +111,7 @@ export const forceUnloadMainPlugin = async (
       t('common.console.plugins.unload-failed', { pluginName: id }),
     );
     console.trace(err);
-    return Promise.reject(err as Error);
+    throw err;
   }
 };
 
@@ -126,7 +147,7 @@ export const forceLoadMainPlugin = async (
       t('common.console.plugins.initialize-failed', { pluginName: id }),
     );
     console.trace(err);
-    return Promise.reject(err as Error);
+    throw err;
   }
 };
 
