@@ -2,8 +2,8 @@ import '@total-typescript/ts-reset';
 
 import type * as config from './config';
 import type { t } from '@/i18n';
+import type { RendererIpc } from '@/types/renderer-ipc';
 import type { VideoDataChanged } from '@/types/video-data-changed';
-import type { ipcRenderer as electronIpcRenderer } from 'electron';
 import type is from 'electron-is';
 import type { trustedTypes } from 'trusted-types';
 
@@ -20,7 +20,7 @@ declare global {
 
   interface Window {
     trustedTypes?: typeof trustedTypes;
-    ipcRenderer: typeof electronIpcRenderer;
+    ipcRenderer: RendererIpc;
     mainConfig: Pick<typeof config, 'get'> & {
       plugins: Pick<
         typeof config.plugins,

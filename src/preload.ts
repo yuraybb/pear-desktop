@@ -1,9 +1,4 @@
-import {
-  contextBridge,
-  ipcRenderer,
-  type IpcRendererEvent,
-  webFrame,
-} from 'electron';
+import { contextBridge, ipcRenderer, webFrame } from 'electron';
 import is from 'electron-is';
 
 import { loadI18n, setLanguage } from '@/i18n';
@@ -16,6 +11,7 @@ import {
   loadAllPreloadPlugins,
 } from './loader/preload';
 
+import type { RendererIpc } from '@/types/renderer-ipc';
 // @ts-expect-error dummy
 globalThis.customElements = { define() {} };
 
@@ -76,30 +72,26 @@ contextBridge.exposeInMainWorld('mainConfig', {
   },
 });
 contextBridge.exposeInMainWorld('electronIs', is);
-contextBridge.exposeInMainWorld('ipcRenderer', {
-  on: (
-    channel: string,
-    listener: (event: IpcRendererEvent, ...args: unknown[]) => void,
-  ) => ipcRenderer.on(channel, listener),
-  off: (channel: string, listener: (...args: unknown[]) => void) =>
-    ipcRenderer.off(channel, listener),
-  once: (
-    channel: string,
-    listener: (event: IpcRendererEvent, ...args: unknown[]) => void,
-  ) => ipcRenderer.once(channel, listener),
-  send: (channel: string, ...args: unknown[]) =>
-    ipcRenderer.send(channel, ...args),
-  removeListener: (channel: string, listener: (...args: unknown[]) => void) =>
-    ipcRenderer.removeListener(channel, listener),
-  removeAllListeners: (channel: string) =>
-    ipcRenderer.removeAllListeners(channel),
-  invoke: async (channel: string, ...args: unknown[]): Promise<unknown> =>
+
+// Exposing `ipcRenderer` itself would also expose the raw event (and thus
+// `ipcRenderer` again) plus synchronous channels. Only what the app uses is
+// bridged, and listeners get `null` in place of the event.
+const rendererIpc: RendererIpc = {
+  on: (channel, listener) => {
+    ipcRenderer.on(channel, (_event, ...args: unknown[]) => {
+      listener(null, ...args);
+    });
+  },
+  removeAllListeners: (channel) => {
+    ipcRenderer.removeAllListeners(channel);
+  },
+  send: (channel, ...args) => {
+    ipcRenderer.send(channel, ...args);
+  },
+  invoke: async (channel, ...args): Promise<unknown> =>
     ipcRenderer.invoke(channel, ...args),
-  sendSync: (channel: string, ...args: unknown[]): unknown =>
-    ipcRenderer.sendSync(channel, ...args),
-  sendToHost: (channel: string, ...args: unknown[]) =>
-    ipcRenderer.sendToHost(channel, ...args),
-});
+};
+contextBridge.exposeInMainWorld('ipcRenderer', rendererIpc);
 contextBridge.exposeInMainWorld('reload', () =>
   ipcRenderer.send('peard:reload'),
 );

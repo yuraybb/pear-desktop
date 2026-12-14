@@ -194,27 +194,21 @@ ipcMain.handle('peard:get-main-plugin-names', async () =>
 );
 
 /**
- * Plugin config IPC is reachable from page scripts, so only the top frame of
- * the app window may use it. Sub-frames (ads, embeds) are rejected.
+ * Plugin config IPC is reachable from page scripts, so only the app window's
+ * top frame may use it. Other windows and sub-frames are rejected.
  */
-const isTrustedConfigSender = (event: IpcMainInvokeEvent): boolean => {
-  const frame = event.senderFrame;
-  if (!frame || frame.parent !== null) return false;
-
-  return (
-    frame.url === '' ||
-    frame.url === 'about:blank' ||
-    frame.url.startsWith('https://') ||
-    frame.url.startsWith('http://')
-  );
-};
+const isTrustedConfigSender = (
+  event: IpcMainInvokeEvent,
+  win: BrowserWindow,
+): boolean =>
+  event.sender === win.webContents && event.senderFrame?.parent === null;
 
 const initHook = async (win: BrowserWindow) => {
   const allPluginStubs = await allPlugins();
 
   ipcMain.handle('peard:get-config', (event, id: string) => {
     const stub = allPluginStubs[id];
-    if (!stub || !isTrustedConfigSender(event)) return null;
+    if (!stub || !isTrustedConfigSender(event, win)) return null;
 
     return redactPluginConfig(
       id,
@@ -226,7 +220,7 @@ const initHook = async (win: BrowserWindow) => {
   });
   ipcMain.handle('peard:set-config', (event, name: string, obj: object) => {
     const stub = allPluginStubs[name];
-    if (!stub || !isTrustedConfigSender(event)) return;
+    if (!stub || !isTrustedConfigSender(event, win)) return;
 
     config.setPartial(
       `plugins.${name}`,
