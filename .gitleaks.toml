@@ -1,0 +1,17 @@
+# gitleaks configuration. Extend the default ruleset and allowlist only the
+# known public identifiers inherited from upstream history.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known public upstream identifiers and vendored Yarn bundle"
+regexes = [
+  '''O43z0dpjhgX20SCx4KAo''',
+  '''04d76faaac8726e60988e14c105d421a''',
+  '''a5d2a36fdf64819290f6982481eaffa2''',
+  '''9ca17ae2e6ffcda170e2e6ee8ad85dba908ca4d74da9ac8ea2d44e938f9eadc66da5a8979af572a5a9b68ac12af0feaec3b92aa69af9b1d372f6b8adccb35e968b9bb6c14f908d0099fb6ff48efdacd361f5b6ee9''',
+]
+paths = [
+  '''^\.yarn/releases/yarn-3\.4\.1\.cjs$''',
+]
